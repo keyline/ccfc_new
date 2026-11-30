@@ -2933,7 +2933,7 @@ class ApiController extends Controller
                 return $this->response_to_json($apiStatus, $apiMessage, []);
             }
             // Decode JSON input
-            $json = file_get_contents('php://input');
+            $json = $request->getContent();
             $this->isJSON($json);
             $requestData = $this->extract_json($json);
 
@@ -2944,9 +2944,18 @@ class ApiController extends Controller
                 $apiMessage = 'Amount is Not Present !!!';
                 return $this->response_to_json($apiStatus, $apiMessage, []);
             }
+            $validator = Validator::make($requestData, [
+                'amount' => 'required|numeric|gt:0',
+                'status' => 'required|in:success,failed,failure,pending,created,authorized',
+                'data' => 'nullable|array',
+            ]);
+            if ($validator->fails()) {
+                return $this->response_to_json(false, 'Invalid payment amount or status.', []);
+            }
+            $amountInPaise = (int) round((float) $requestData['amount'] * 100);
             if ($requestData['status'] == 'success') {                
                 $requiredFields = ['razorpay_payment_id', 'razorpay_order_id', 'razorpay_signature'];
-                if (!$this->validateArray($requiredFields, $data)) {
+                if (!is_array($data) || !$this->validateArray($requiredFields, $data)) {
                     $apiStatus = false;
                     $apiMessage = 'All Data Are Not Present !!!';
                     return $this->response_to_json($apiStatus, $apiMessage, []);
@@ -2968,7 +2977,7 @@ class ApiController extends Controller
 
                 // ✅ Verify Razorpay amount
                 $get_amount = $requestData['amount'];
-                if ($get_amount !== $amount) {
+                if ($amountInPaise !== (int) $payment->amount) {
                     $apiStatus = false;
                     $apiMessage = 'Amount is not same!';
                     $apiResponse = [
@@ -2998,12 +3007,16 @@ class ApiController extends Controller
                     'destination'       => 'https://ccfc1792.com/member/payment/razorpaycallback',
                     'hash'              => $signature,
                     'response'          => json_encode($payment->toArray()),
-                    'status'            => ($status === 'failed' ? 'failed' : 'successful'),
+                    'status'            => $status === 'captured' ? 'successful' : ($status === 'failed' ? 'failed' : 'pending'),
                     'created_at'        => date('Y-m-d H:i:s'),
                     'updated_at'        => date('Y-m-d H:i:s'),
                 ];
 
                 DB::table('payu_transactions')->insert($postData);
+
+                if ($status !== 'captured') {
+                    return $this->response_to_json(true, $status === 'failed' ? 'Payment Failed !!!' : 'Payment Pending !!!', []);
+                }
 
                 $clubmanPostingFailed = $status === 'captured' && $this->postMobilePaymentToClubman(
                     $checkUser,
@@ -3034,12 +3047,17 @@ class ApiController extends Controller
                 return $this->response_to_json($apiStatus, $apiMessage, $apiResponse);
             } else {
 
+                $paymentStatus = in_array($requestData['status'], ['failed', 'failure'], true) ? 'failed' : 'pending';
+                $data = $data ?? [];
+                // Razorpay amounts are stored in paise; the admin panel converts them to rupees.
+                $data['amount'] = $amountInPaise;
+                $data['status'] = $paymentStatus;
                 // echo 'Razorpay Payment Failed: ' . json_encode($data);
                 // ✅ Insert into DB
                 $postData = [
                     'paid_for_id'       => $uId,
                     'paid_for_type'     => 'App\Models\User',
-                    'transaction_id'    => $uId . '-failed-' . time(), // Unique transaction ID
+                    'transaction_id'    => $uId . '-' . $paymentStatus . '-' . bin2hex(random_bytes(8)),
                     'payment_source'    => 'mobile_app',
                     'gateway'           => 'Razorpay',
                     'body'              => '',
@@ -3047,7 +3065,7 @@ class ApiController extends Controller
                     'hash'              => '',
                     // 'response'          => json_encode($data->toArray()),
                     'response'          => json_encode($data),
-                    'status'            => 'failed',
+                    'status'            => $paymentStatus,
                     'created_at'        => date('Y-m-d H:i:s'),
                     'updated_at'        => date('Y-m-d H:i:s'),
                 ];
@@ -3069,9 +3087,9 @@ class ApiController extends Controller
                 // $this->sendMail($checkUser->email, $subject, $message);
 
                 $apiStatus = true;
-                $apiMessage = 'Payment Failed !!!';
+                $apiMessage = $paymentStatus === 'failed' ? 'Payment Failed !!!' : 'Payment Pending !!!';
                 $apiExtraField = 'response_code';
-                $apiExtraData = http_response_code(200);
+                $apiExtraData = 200;
 
                 return $this->response_to_json($apiStatus, $apiMessage, $apiResponse);
                 

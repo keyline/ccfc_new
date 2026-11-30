@@ -80,6 +80,7 @@
                             </td>
                             <td>
                                 @php
+                                    $amountColor = ['successful' => '#1e7e34', 'failed' => '#bd2130', 'pending' => '#856404', 'invalid' => '#6c757d'][$payment->status] ?? '#6c757d';
                                     $amountFormatMap = [
                                         'status'            => number_format($payment->response('amount'), 2, '.', ''),
                                         'axisstatus'        => number_format($payment->response('amount') / 100, 2, '.', ''),
@@ -88,7 +89,9 @@
                                     ];
                                 @endphp
 
-                                {{ $amountFormatMap[$gateway] ?? number_format($payment->response('txn_amount'), 2, '.', '') }}
+                                <span style="color: {{ $amountColor }};">
+                                    {{ $amountFormatMap[$gateway] ?? number_format($payment->response('txn_amount'), 2, '.', '') }}
+                                </span>
                             </td>
                             <td>
                                 {{ 

@@ -799,6 +799,7 @@
                     if (typeof Razorpay === 'undefined') {
                         throw new Error('Razorpay checkout could not load. Check your connection and reload the page.');
                     }
+                    @include('member.partials.razorpay-exit-handler')
                     let rzp = new Razorpay(options);
                     rzp.open();
                 })

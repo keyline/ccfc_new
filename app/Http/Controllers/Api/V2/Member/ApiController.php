@@ -2647,17 +2647,19 @@ class ApiController extends Controller
         $apiResponse        = [];
         $apiExtraField      = '';
         $apiExtraData       = '';
-        $this->isJSON(file_get_contents('php://input'));
-        $requestData        = $this->extract_json(file_get_contents('php://input'));
+        $responseCode = 200;
+        $requestData        = $this->extract_json($request->getContent());
+        if (!is_array($requestData)) {
+            return response()->json(['status' => false, 'message' => 'Not JSON', 'data' => []], 422);
+        }
         $requiredFields     = ['amount', 'hash', 'id', 'status', 'payuResponse'];
         $headerData         = $request->header();
         if (!$this->validateArray($requiredFields, $requestData)) {
-            $apiStatus          = FALSE;
-            $apiMessage         = 'All Data Are Not Present !!!';
+            return response()->json(['status' => false, 'message' => 'All Data Are Not Present !!!', 'data' => []], 422);
         }
 
-        if ($headerData['key'][0] == $project_key) {
-            $app_access_token           = $headerData['authorization'][0];
+        if ($request->header('key') === $project_key) {
+            $app_access_token           = (string) $request->header('authorization', '');
             $getTokenValue              = $this->tokenAuth($app_access_token);
 
             $amount                     = $requestData['amount'];
@@ -2667,6 +2669,21 @@ class ApiController extends Controller
             $payuResponse               = $requestData['payuResponse'];
             $payuResponse               = is_array($payuResponse) ? $payuResponse : json_decode((string) $payuResponse, true);
             $paymentSucceeded           = in_array(strtolower((string) $status), ['success', 'successful'], true);
+            if (!is_array($payuResponse) || !is_numeric($amount) || $amount <= 0 ||
+                (!is_string($txn_id) && !is_int($txn_id)) || trim((string) $txn_id) === '') {
+                return response()->json(['status' => false, 'message' => 'Invalid payment data.', 'data' => []], 422);
+            }
+            $verificationError = null;
+            if (!$this->validMobilePayuResponse($payuResponse, $requestData, $verificationError)) {
+                Log::warning('Mobile PayU verification rejected', ['reason' => $verificationError]);
+                return response()->json([
+                    'status' => false, 'message' => 'PayU response verification failed: ' . $verificationError,
+                    'errors' => ['payuResponse' => [$verificationError]], 'data' => [],
+                ], 422);
+            }
+            $txn_id = (string) $payuResponse['txnid'];
+            $paymentSucceeded = $payuResponse['status'] === 'success';
+            $clubmanPostingFailed = false;
 
             if ($getTokenValue['status']) {
                 $uId                        = $getTokenValue['data'][1];
@@ -2674,8 +2691,17 @@ class ApiController extends Controller
                 $checkUser                  = User::where('id', '=', $uId)->first();
                 if ($checkUser) {
                     if ($checkUser->status == 'ACTIVE' || $checkUser->status == 'INACTIVE') {
-                        $checkPayuTransaction = DB::table('payu_transactions')->where('transaction_id', '=', $txn_id)->count();
-                        if ($checkPayuTransaction <= 0) {
+                        $existingPayment = DB::table('payu_transactions')->where('transaction_id', $txn_id)->first();
+                        if (!$existingPayment && (string) $requestData['id'] !== $txn_id) {
+                            $existingPayment = DB::table('payu_transactions')->where('transaction_id', (string) $requestData['id'])->where('gateway', 'PayU')->first();
+                            if ($existingPayment) {
+                                $txn_id = $existingPayment->transaction_id;
+                            }
+                        }
+                        if ($existingPayment && ((int) $existingPayment->paid_for_id !== (int) $uId || $existingPayment->paid_for_type !== User::class)) {
+                            return response()->json(['status' => false, 'message' => 'Payment belongs to another member.', 'data' => []], 403);
+                        }
+                        if (!$existingPayment || $existingPayment->status !== 'successful') {
                             $postData = [
                                 'paid_for_id'           => $uId,
                                 'paid_for_type'         => 'App\Models\User',
@@ -2692,23 +2718,58 @@ class ApiController extends Controller
                             ];
                             // Helper::pr($postData);
                             // PayuTransaction::insert($postData);
-                            DB::table('payu_transactions')->insert(
-                                $postData
-                            );
+                            if ($existingPayment) {
+                                unset($postData['created_at']);
+                            }
+                            try {
+                                DB::transaction(function () use ($txn_id, $uId, $postData) {
+                                    $stored = DB::table('payu_transactions')->where('transaction_id', $txn_id)->lockForUpdate()->first();
+                                    if ($stored && ((int) $stored->paid_for_id !== (int) $uId || $stored->paid_for_type !== User::class)) {
+                                        throw new \RuntimeException('Payment belongs to another member.');
+                                    }
+                                    if (!$stored || $stored->status !== 'successful') {
+                                        DB::table('payu_transactions')->updateOrInsert(['transaction_id' => $txn_id], $postData);
+                                    }
+                                });
+                            } catch (\Throwable $exception) {
+                                Log::error('Mobile PayU payment save failed', ['transaction_id' => $txn_id, 'error' => $exception->getMessage()]);
+                                return response()->json(['status' => false, 'message' => 'Payment could not be saved. Contact support with your transaction ID.', 'data' => []], 500);
+                            }
+                        }
+                        $payment = DB::table('payu_transactions')->where('transaction_id', $txn_id)->first();
+                        $paymentSucceeded = $payment->status === 'successful';
+                        if ($paymentSucceeded && $payment->clubman_status !== 'success') {
+                            $payuResponse = json_decode($payment->response, true);
+                            $amount = $payuResponse['amount'] ?? $amount;
                             $user = User::find($uId);
                             if (!empty($user) && $paymentSucceeded) {
                                 // Mobile payments do not pass through the website's PayU status callback.
                                 try {
-                                    app(\App\Services\ClubmanPaymentPosting::class)->postAndRecord(
-                                        (string) $txn_id,
-                                        (string) $user->user_code,
-                                        (string) (($payuResponse['mihpayid'] ?? '') ?: ($payuResponse['id'] ?? '')),
-                                        (float) $amount,
-                                        (string) (($payuResponse['mihpayid'] ?? '') ?: ($payuResponse['id'] ?? '')),
-                                        'PayU payment against outstanding',
-                                        'PayU'
-                                    );
+                                    $postingError = DB::transaction(function () use ($txn_id, $user, $payuResponse, $amount) {
+                                        $lockedPayment = DB::table('payu_transactions')->where('transaction_id', $txn_id)->lockForUpdate()->first();
+                                        if ($lockedPayment->clubman_status === 'success') {
+                                            return;
+                                        }
+                                        try {
+                                            app(\App\Services\ClubmanPaymentPosting::class)->postAndRecord(
+                                                (string) $txn_id,
+                                                (string) $user->user_code,
+                                                (string) (($payuResponse['mihpayid'] ?? '') ?: ($payuResponse['id'] ?? '')),
+                                                (float) $amount,
+                                                (string) (($payuResponse['mihpayid'] ?? '') ?: ($payuResponse['id'] ?? '')),
+                                                'PayU payment against outstanding',
+                                                'PayU'
+                                            );
+                                        } catch (\Throwable $exception) {
+                                            // Commit the failure marker so an administrator can retry it.
+                                            return $exception;
+                                        }
+                                    });
+                                    if ($postingError instanceof \Throwable) {
+                                        throw $postingError;
+                                    }
                                 } catch (\Throwable $exception) {
+                                    $clubmanPostingFailed = true;
                                     Log::error('Clubman Payment Posting Failed (Mobile PayU)', [
                                         'transaction_id' => $txn_id,
                                         'error' => $exception->getMessage(),
@@ -2727,10 +2788,16 @@ class ApiController extends Controller
                                     'amount'                => $amount
                                 ];
                                 /* send email */
-                                $generalSettings    = GeneralSetting::find(1);
-                                $subject            = $generalSettings->site_name . ' :: Payment Success';
-                                $message            = view('email-templates.payment-success', $mailData);
-                                $this->sendMail($checkUser->email, $subject, $message);
+                                try {
+                                    if (!$existingPayment || $existingPayment->status !== 'successful') {
+                                        $generalSettings    = GeneralSetting::find(1);
+                                        $subject            = $generalSettings->site_name . ' :: Payment Success';
+                                        $message            = view('email-templates.payment-success', $mailData);
+                                        $this->sendMail($checkUser->email, $subject, $message);
+                                    }
+                                } catch (\Throwable $exception) {
+                                    Log::error('Mobile PayU receipt failed', ['transaction_id' => $txn_id, 'error' => $exception->getMessage()]);
+                                }
                                 /* send email */
                                 /* insert notification */
                                 // $fields = [
@@ -2768,15 +2835,16 @@ class ApiController extends Controller
 
 
                         $apiStatus          = TRUE;
-                        http_response_code(200);
+                        $responseCode = 200;
                         if (!$paymentSucceeded) {
                             $apiMessage         = 'Payment Failed !!!';
                         } else {
-                            $apiMessage         = 'Payment Successfull !!!';
+                            $apiMessage         = $clubmanPostingFailed ? 'Payment saved. Clubman update is pending; please do not pay again.' : 'Payment Successfull !!!';
                         }
+                        $apiResponse = ['transaction_id' => $txn_id, 'clubman_posting_failed' => $clubmanPostingFailed];
 
                         $apiExtraField      = 'response_code';
-                        $apiExtraData       = http_response_code();
+                        $apiExtraData       = $responseCode;
                     } else {
                         $apiStatus                              = FALSE;
                         $apiMessage                             = 'You Account Is Not Active Yet !!!';
@@ -2786,19 +2854,147 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                $responseCode = 401;
                 $apiStatus                      = FALSE;
-                $apiMessage                     = $this->getResponseCode(http_response_code());
+                $apiMessage                     = $this->getResponseCode($responseCode);
                 $apiExtraField                  = 'response_code';
-                $apiExtraData                   = http_response_code();
+                $apiExtraData                   = $responseCode;
             }
         } else {
             $apiStatus          = FALSE;
             $apiMessage         = 'Unauthenticate Request !!!';
         }
-        $this->response_to_json($apiStatus, $apiMessage, $apiResponse);
+        return response()->json(['status' => $apiStatus, 'message' => $apiMessage, 'data' => $apiResponse], $responseCode);
     }
     /* payu reponse */
+    public function payuCancel(Request $request)
+    {
+        if ($request->header('key') !== 'facb6e0a6fcbe200dca2fb60dec75be7') {
+            return response()->json(['status' => false, 'message' => 'Unauthenticate Request !!!', 'data' => []], 401);
+        }
+        $token = $this->tokenAuth((string) $request->header('authorization', ''));
+        if (!$token['status']) {
+            return response()->json(['status' => false, 'message' => (string) $token['data'], 'data' => []], 401);
+        }
+        $user = User::find($token['data'][1]);
+        if (!$user || !in_array($user->status, ['ACTIVE', 'INACTIVE'], true)) {
+            return response()->json(['status' => false, 'message' => 'Member account is unavailable.', 'data' => []], 403);
+        }
+        $data = json_decode($request->getContent(), true);
+        if (!is_array($data)) {
+            return response()->json(['status' => false, 'message' => 'Not JSON', 'data' => []], 422);
+        }
+        $validator = Validator::make($data, [
+            'id' => 'required|string|max:255',
+            'status' => 'required|in:failed',
+            'reason' => 'required|string|max:500',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['status' => false, 'message' => 'Invalid cancellation data.', 'errors' => $validator->errors(), 'data' => []], 422);
+        }
+
+        $result = DB::transaction(function () use ($data, $user) {
+            $payment = DB::table('payu_transactions')->where('transaction_id', $data['id'])->lockForUpdate()->first();
+            if ($payment) {
+                abort_unless((int) $payment->paid_for_id === (int) $user->id && $payment->paid_for_type === User::class &&
+                    $payment->gateway === 'PayU', 404);
+                if ($payment->status === 'successful') {
+                    return ['transaction_id' => $data['id'], 'payment_status' => 'successful'];
+                }
+            }
+            $attempt = DB::table('payment_details')->where('payu_txnid', $data['id'])
+                ->where('membership_no', $user->user_code)->where('pg_name', 'payu')
+                ->where('source', 'mobile')->lockForUpdate()->first();
+            abort_unless($payment || $attempt, 404, 'Payment attempt not found. Use the txnid returned by makepayment.');
+            if ($attempt && ($attempt->status === 'success' || $attempt->decision === 'success')) {
+                return ['transaction_id' => $data['id'], 'payment_status' => 'successful'];
+            }
+            $response = $payment ? (json_decode($payment->response, true) ?: []) : [];
+            $body = $payment ? (json_decode($payment->body, true) ?: []) : [];
+            // Cancellation does not have a signed gateway response; use only the stored amount.
+            $amount = $attempt ? $attempt->amount : ($response['amount'] ?? $body['amount'] ?? null);
+            abort_unless(is_numeric($amount) && $amount > 0, 422, 'Stored payment amount is missing.');
+            $response['amount'] = $amount;
+            $response['txnid'] = $data['id'];
+            $response['status'] = 'failure';
+            $response['comment'] = $data['reason'];
+            $response['cancellation_reason'] = $data['reason'];
+            $values = ['response' => json_encode($response), 'status' => 'failed', 'updated_at' => now()];
+            if ($payment) {
+                DB::table('payu_transactions')->where('id', $payment->id)->update($values);
+            } else {
+                DB::table('payu_transactions')->insert($values + [
+                    'transaction_id' => $data['id'], 'paid_for_id' => $user->id, 'paid_for_type' => User::class,
+                    'payment_source' => 'mobile_app', 'gateway' => 'PayU', 'body' => '',
+                    'destination' => 'https://ccfc1792.com/member/payment/status', 'hash' => '', 'created_at' => now(),
+                ]);
+            }
+            return ['transaction_id' => $data['id'], 'payment_status' => 'failed', 'amount' => $amount];
+        });
+
+        return response()->json([
+            'status' => true,
+            'message' => $result['payment_status'] === 'successful' ? 'Payment already completed. Cancellation ignored.' : 'Payment cancellation recorded.',
+            'data' => $result,
+        ]);
+    }
+
+    private function validMobilePayuResponse(array $response, array $data, ?string &$failureReason = null): bool
+    {
+        foreach (['key', 'txnid', 'amount', 'status', 'productinfo', 'firstname', 'email'] as $field) {
+            if (!isset($response[$field]) || !is_scalar($response[$field])) {
+                $failureReason = 'Missing or invalid field: ' . $field . '.';
+                return false;
+            }
+        }
+        $references = array_map('strval', array_filter([$response['txnid'], $response['mihpayid'] ?? null, $response['id'] ?? null], 'is_scalar'));
+        if (!in_array((string) $data['id'], $references, true)) {
+            $failureReason = 'Request ID does not match the PayU transaction or payment reference.';
+            return false;
+        }
+        if (!is_numeric($response['amount']) || round((float) $response['amount'], 2) !== round((float) $data['amount'], 2)) {
+            $failureReason = 'Request amount does not match the PayU amount.';
+            return false;
+        }
+        if (!in_array($response['status'], ['success', 'failure', 'failed', 'pending'], true)) {
+            $failureReason = 'Unsupported PayU status.';
+            return false;
+        }
+        if ($response['status'] === 'success' && empty($response['mihpayid']) && empty($response['id'])) {
+            $failureReason = 'Successful payment has no PayU payment reference.';
+            return false;
+        }
+        foreach ($response as $value) {
+            if (!is_scalar($value) && $value !== null) {
+                $failureReason = 'PayU response contains a nested value.';
+                return false;
+            }
+        }
+        $gateway = collect(config('payu.gateways'))->first(function ($gateway) use ($response) {
+            return $gateway->key === $response['key'];
+        });
+        if (!$gateway || !$gateway->salt()) {
+            $failureReason = 'PayU merchant key is not configured or its salt is missing.';
+            return false;
+        }
+        $fields = [$gateway->salt(), $response['status']];
+        foreach (range(10, 1) as $index) {
+            $fields[] = $response['udf' . $index] ?? '';
+        }
+        foreach (['email', 'firstname', 'productinfo', 'amount', 'txnid', 'key'] as $field) {
+            $fields[] = $response[$field];
+        }
+        if (isset($response['additionalCharges'])) {
+            array_unshift($fields, $response['additionalCharges']);
+        }
+        $hash = $response['hash'] ?? $data['hash'];
+        if (!is_string($hash) || !hash_equals(hash('sha512', implode('|', $fields)), $hash)) {
+            $failureReason = 'PayU hash mismatch. Check the server merchant salt and unchanged response fields.';
+            return false;
+        }
+        return true;
+    }
+
     /* razorpay response */
     public function razorpayResponse(Request $request)
     {
@@ -2838,7 +3034,7 @@ class ApiController extends Controller
                 return $this->response_to_json($apiStatus, $apiMessage, []);
             }
             // Decode JSON input
-            $json = file_get_contents('php://input');
+            $json = $request->getContent();
             $this->isJSON($json);
             $requestData = $this->extract_json($json);
 
@@ -2849,9 +3045,18 @@ class ApiController extends Controller
                 $apiMessage = 'Amount is Not Present !!!';
                 return $this->response_to_json($apiStatus, $apiMessage, []);
             }
+            $validator = Validator::make($requestData, [
+                'amount' => 'required|numeric|gt:0',
+                'status' => 'required|in:success,failed,failure,pending,created,authorized',
+                'data' => 'nullable|array',
+            ]);
+            if ($validator->fails()) {
+                return $this->response_to_json(false, 'Invalid payment amount or status.', []);
+            }
+            $amountInPaise = (int) round((float) $requestData['amount'] * 100);
             if ($requestData['status'] == 'success') {                
                 $requiredFields = ['razorpay_payment_id', 'razorpay_order_id', 'razorpay_signature'];
-                if (!$this->validateArray($requiredFields, $data)) {
+                if (!is_array($data) || !$this->validateArray($requiredFields, $data)) {
                     $apiStatus = false;
                     $apiMessage = 'All Data Are Not Present !!!';
                     return $this->response_to_json($apiStatus, $apiMessage, []);
@@ -2873,7 +3078,7 @@ class ApiController extends Controller
 
                 // ✅ Verify Razorpay amount
                 $get_amount = $requestData['amount'];
-                if ($get_amount !== $amount) {
+                if ($amountInPaise !== (int) $payment->amount) {
                     $apiStatus = false;
                     $apiMessage = 'Amount is not same!';
                     $apiResponse = [
@@ -2903,12 +3108,16 @@ class ApiController extends Controller
                     'destination'       => 'https://ccfc1792.com/member/payment/razorpaycallback',
                     'hash'              => $signature,
                     'response'          => json_encode($payment->toArray()),
-                    'status'            => ($status === 'failed' ? 'failed' : 'successful'),
+                    'status'            => $status === 'captured' ? 'successful' : ($status === 'failed' ? 'failed' : 'pending'),
                     'created_at'        => date('Y-m-d H:i:s'),
                     'updated_at'        => date('Y-m-d H:i:s'),
                 ];
 
                 DB::table('payu_transactions')->insert($postData);
+
+                if ($status !== 'captured') {
+                    return $this->response_to_json(true, $status === 'failed' ? 'Payment Failed !!!' : 'Payment Pending !!!', []);
+                }
 
                 $clubmanPostingFailed = $status === 'captured' && $this->postMobilePaymentToClubman(
                     $checkUser,
@@ -2939,12 +3148,17 @@ class ApiController extends Controller
                 return $this->response_to_json($apiStatus, $apiMessage, $apiResponse);
             } else {
 
+                $paymentStatus = in_array($requestData['status'], ['failed', 'failure'], true) ? 'failed' : 'pending';
+                $data = $data ?? [];
+                // Razorpay amounts are stored in paise; the admin panel converts them to rupees.
+                $data['amount'] = $amountInPaise;
+                $data['status'] = $paymentStatus;
                 // echo 'Razorpay Payment Failed: ' . json_encode($data);
                 // ✅ Insert into DB
                 $postData = [
                     'paid_for_id'       => $uId,
                     'paid_for_type'     => 'App\Models\User',
-                    'transaction_id'    => $uId . '-failed-' . time(), // Unique transaction ID
+                    'transaction_id'    => $uId . '-' . $paymentStatus . '-' . bin2hex(random_bytes(8)),
                     'payment_source'    => 'mobile_app',
                     'gateway'           => 'Razorpay',
                     'body'              => '',
@@ -2952,7 +3166,7 @@ class ApiController extends Controller
                     'hash'              => '',
                     // 'response'          => json_encode($data->toArray()),
                     'response'          => json_encode($data),
-                    'status'            => 'failed',
+                    'status'            => $paymentStatus,
                     'created_at'        => date('Y-m-d H:i:s'),
                     'updated_at'        => date('Y-m-d H:i:s'),
                 ];
@@ -2974,9 +3188,9 @@ class ApiController extends Controller
                 // $this->sendMail($checkUser->email, $subject, $message);
 
                 $apiStatus = true;
-                $apiMessage = 'Payment Failed !!!';
+                $apiMessage = $paymentStatus === 'failed' ? 'Payment Failed !!!' : 'Payment Pending !!!';
                 $apiExtraField = 'response_code';
-                $apiExtraData = http_response_code(200);
+                $apiExtraData = 200;
 
                 return $this->response_to_json($apiStatus, $apiMessage, $apiResponse);
                 
@@ -3644,7 +3858,6 @@ class ApiController extends Controller
     */
     private function tokenAuth($appAccessToken)
     {
-        $headers = apache_request_headers();
         if (isset($appAccessToken) && !empty($appAccessToken)) :
             $userdata = $this->matchToken($appAccessToken);
             // pr($userdata);
@@ -3701,7 +3914,7 @@ class ApiController extends Controller
             $key = "1234567890qwertyuiopmnbvcxzasdfghjkl";
             $decoded = JWT::decode($token, $key, array('HS256'));
             // $decodedData = (array) $decoded;
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             //echo 'Caught exception: ',  $e->getMessage(), "\n";
             return array('status' => FALSE, 'data' => '');
         }

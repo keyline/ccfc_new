@@ -45,7 +45,7 @@
                             {{ trans('cruds.payment.fields.member') }}
                         </th>
                         <th>
-                            {{ trans('cruds.payment.fields.amount_paid') }}
+                            Amount
                         </th>
                         <th>
                             {{ trans('cruds.payment.fields.gateway_name') }}
@@ -80,15 +80,19 @@
                             </td>
                             <td>
                                 @php
+                                    $amountColor = ['successful' => '#1e7e34', 'failed' => '#bd2130', 'pending' => '#856404', 'invalid' => '#6c757d'][$payment->status] ?? '#6c757d';
+                                    $razorpayAmount = $payment->response('amount') ?? data_get(json_decode($payment->getRawOriginal('body') ?? '', true), 'amount');
                                     $amountFormatMap = [
                                         'status'            => number_format($payment->response('amount'), 2, '.', ''),
                                         'axisstatus'        => number_format($payment->response('amount') / 100, 2, '.', ''),
-                                        'razorpaycallback'  => number_format($payment->response('amount') / 100, 2, '.', ''),
+                                        'razorpaycallback'  => number_format($razorpayAmount / 100, 2, '.', ''),
                                         'hdfcsmartpaycallback' => number_format($payment->response('amount'), 2, '.', ''),
                                     ];
                                 @endphp
 
-                                {{ $amountFormatMap[$gateway] ?? number_format($payment->response('txn_amount'), 2, '.', '') }}
+                                <span style="color: {{ $amountColor }}; font-weight: 700;">
+                                    {{ $amountFormatMap[$gateway] ?? number_format($payment->response('txn_amount'), 2, '.', '') }}
+                                </span>
                             </td>
                             <td>
                                 {{ 
@@ -104,7 +108,9 @@
                                 {{ $payment->response('comment') ?? '' }}
                             </td>
                             <td>
-                                {{ ( $gateway == 'status') ? $payment->response('status') : $payment->status }}
+                                <span class="badge" style="background-color: {{ $amountColor }}; color: #fff;">
+                                    {{ ucfirst($payment->status ?? 'unknown') }}
+                                </span>
                             </td>
                             <td>{{ $payment->updated_at ?? '' }}</td>
                             <td>{{ \App\Services\PaymentSource::label($payment->payment_source) }}</td>

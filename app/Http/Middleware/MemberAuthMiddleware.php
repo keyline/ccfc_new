@@ -73,7 +73,7 @@ class MemberAuthMiddleware
         // ---------------------------------------------------------
         $quickAccessPayment = $request->session()->get('quickaccess.payment_in_progress')
             && app(\App\Services\QuickAccessEligibility::class)->allows($member)
-            && $request->routeIs('member.quickaccess.pay', 'member.razorpay', 'member.razorpaycallback');
+            && $request->routeIs('member.quickaccess.pay', 'member.razorpay', 'member.razorpaycallback', 'member.razorpay.dismiss');
 
         if (($member->first_update_required ?? false) && !$quickAccessPayment) {
 

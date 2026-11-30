@@ -780,6 +780,7 @@ Route::group([
 
     Route::post('payment/razorpay', ['as' => 'razorpay', 'uses' => 'PaymentController@razorpay']);
     Route::post('payment/razorpaycallback', ['as' => 'razorpaycallback', 'uses' => 'PaymentController@razorpaycallback']);
+    Route::post('payment/razorpay-dismiss', ['as' => 'razorpay.dismiss', 'uses' => 'PaymentController@razorpayDismiss']);
 
     #HDFC Smart payment PG routes
     Route::post('payment/hdfcsmartpg', ['as' => 'hdfcsmartpg', 'uses' => 'PaymentController@initiateJuspayPayment']);

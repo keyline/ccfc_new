@@ -45,7 +45,7 @@
                             {{ trans('cruds.payment.fields.member') }}
                         </th>
                         <th>
-                            {{ trans('cruds.payment.fields.amount_paid') }}
+                            Amount
                         </th>
                         <th>
                             {{ trans('cruds.payment.fields.gateway_name') }}
@@ -89,7 +89,7 @@
                                     ];
                                 @endphp
 
-                                <span style="color: {{ $amountColor }};">
+                                <span style="color: {{ $amountColor }}; font-weight: 700;">
                                     {{ $amountFormatMap[$gateway] ?? number_format($payment->response('txn_amount'), 2, '.', '') }}
                                 </span>
                             </td>
@@ -107,7 +107,9 @@
                                 {{ $payment->response('comment') ?? '' }}
                             </td>
                             <td>
-                                {{ ( $gateway == 'status') ? $payment->response('status') : $payment->status }}
+                                <span class="badge" style="background-color: {{ $amountColor }}; color: #fff;">
+                                    {{ ucfirst($payment->status ?? 'unknown') }}
+                                </span>
                             </td>
                             <td>{{ $payment->updated_at ?? '' }}</td>
                             <td>{{ \App\Services\PaymentSource::label($payment->payment_source) }}</td>

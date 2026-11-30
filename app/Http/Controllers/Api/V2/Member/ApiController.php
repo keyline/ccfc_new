@@ -2867,6 +2867,78 @@ class ApiController extends Controller
         return response()->json(['status' => $apiStatus, 'message' => $apiMessage, 'data' => $apiResponse], $responseCode);
     }
     /* payu reponse */
+    public function payuCancel(Request $request)
+    {
+        if ($request->header('key') !== 'facb6e0a6fcbe200dca2fb60dec75be7') {
+            return response()->json(['status' => false, 'message' => 'Unauthenticate Request !!!', 'data' => []], 401);
+        }
+        $token = $this->tokenAuth((string) $request->header('authorization', ''));
+        if (!$token['status']) {
+            return response()->json(['status' => false, 'message' => (string) $token['data'], 'data' => []], 401);
+        }
+        $user = User::find($token['data'][1]);
+        if (!$user || !in_array($user->status, ['ACTIVE', 'INACTIVE'], true)) {
+            return response()->json(['status' => false, 'message' => 'Member account is unavailable.', 'data' => []], 403);
+        }
+        $data = json_decode($request->getContent(), true);
+        if (!is_array($data)) {
+            return response()->json(['status' => false, 'message' => 'Not JSON', 'data' => []], 422);
+        }
+        $validator = Validator::make($data, [
+            'id' => 'required|string|max:255',
+            'status' => 'required|in:failed',
+            'reason' => 'required|in:checkout_closed',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['status' => false, 'message' => 'Invalid cancellation data.', 'errors' => $validator->errors(), 'data' => []], 422);
+        }
+
+        $result = DB::transaction(function () use ($data, $user) {
+            $payment = DB::table('payu_transactions')->where('transaction_id', $data['id'])->lockForUpdate()->first();
+            if ($payment) {
+                abort_unless((int) $payment->paid_for_id === (int) $user->id && $payment->paid_for_type === User::class &&
+                    $payment->gateway === 'PayU', 404);
+                if ($payment->status === 'successful') {
+                    return ['transaction_id' => $data['id'], 'payment_status' => 'successful'];
+                }
+            }
+            $attempt = DB::table('payment_details')->where('payu_txnid', $data['id'])
+                ->where('membership_no', $user->user_code)->where('pg_name', 'payu')
+                ->where('source', 'mobile')->lockForUpdate()->first();
+            abort_unless($payment || $attempt, 404, 'Payment attempt not found. Use the txnid returned by makepayment.');
+            if ($attempt && ($attempt->status === 'success' || $attempt->decision === 'success')) {
+                return ['transaction_id' => $data['id'], 'payment_status' => 'successful'];
+            }
+            $response = $payment ? (json_decode($payment->response, true) ?: []) : [];
+            $body = $payment ? (json_decode($payment->body, true) ?: []) : [];
+            // Cancellation does not have a signed gateway response; use only the stored amount.
+            $amount = $attempt ? $attempt->amount : ($response['amount'] ?? $body['amount'] ?? null);
+            abort_unless(is_numeric($amount) && $amount > 0, 422, 'Stored payment amount is missing.');
+            $response['amount'] = $amount;
+            $response['txnid'] = $data['id'];
+            $response['status'] = 'failure';
+            $response['comment'] = 'Checkout closed by member';
+            $response['cancellation_reason'] = 'checkout_closed';
+            $values = ['response' => json_encode($response), 'status' => 'failed', 'updated_at' => now()];
+            if ($payment) {
+                DB::table('payu_transactions')->where('id', $payment->id)->update($values);
+            } else {
+                DB::table('payu_transactions')->insert($values + [
+                    'transaction_id' => $data['id'], 'paid_for_id' => $user->id, 'paid_for_type' => User::class,
+                    'payment_source' => 'mobile_app', 'gateway' => 'PayU', 'body' => '',
+                    'destination' => 'https://ccfc1792.com/member/payment/status', 'hash' => '', 'created_at' => now(),
+                ]);
+            }
+            return ['transaction_id' => $data['id'], 'payment_status' => 'failed', 'amount' => $amount];
+        });
+
+        return response()->json([
+            'status' => true,
+            'message' => $result['payment_status'] === 'successful' ? 'Payment already completed. Cancellation ignored.' : 'Payment cancellation recorded.',
+            'data' => $result,
+        ]);
+    }
+
     private function validMobilePayuResponse(array $response, array $data, ?string &$failureReason = null): bool
     {
         foreach (['key', 'txnid', 'amount', 'status', 'productinfo', 'firstname', 'email'] as $field) {
@@ -3842,7 +3914,7 @@ class ApiController extends Controller
             $key = "1234567890qwertyuiopmnbvcxzasdfghjkl";
             $decoded = JWT::decode($token, $key, array('HS256'));
             // $decodedData = (array) $decoded;
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             //echo 'Caught exception: ',  $e->getMessage(), "\n";
             return array('status' => FALSE, 'data' => '');
         }

@@ -853,6 +853,7 @@
                     }
                 };
 
+                @include('member.partials.razorpay-exit-handler')
                 let rzp = new Razorpay(options);
                 rzp.open();
             })

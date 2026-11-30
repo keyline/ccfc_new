@@ -440,7 +440,7 @@ class PaymentController extends Controller
                 'body'			=> json_encode($order->toArray()),
                 'destination'	=> route('member.razorpaycallback'),
                 'hash'			=> '',
-                'response'		=> '',
+                'response'		=> json_encode($order->toArray()),
                 'status'		=> 'pending',
                 'created_at'	=> Carbon::now('Asia/Kolkata'),
                 'updated_at'	=> Carbon::now('Asia/Kolkata'),
@@ -514,6 +514,41 @@ class PaymentController extends Controller
     //         return response()->json(['error' => 'Order creation failed. Try again later.'], 500);
     //     }
     // }
+    public function razorpayDismiss(Request $request)
+    {
+        $user = $this->paymentUser();
+        abort_unless($user, 401);
+        $data = $request->validate(['order_id' => 'required|string|max:255']);
+
+        return DB::transaction(function () use ($user, $data) {
+            $payment = DB::table('payu_transactions')
+                ->where('transaction_id', $data['order_id'])
+                ->where('paid_for_id', $user->id)
+                ->where('paid_for_type', User::class)
+                ->where('destination', route('member.razorpaycallback'))
+                ->lockForUpdate()->first();
+            abort_unless($payment, 404);
+
+            if ($payment->status !== 'pending') {
+                return response()->json(['status' => $payment->status]);
+            }
+            $response = json_decode($payment->response, true) ?: [];
+            $order = json_decode($payment->body, true) ?: [];
+            $amount = $response['amount'] ?? $order['amount'] ?? null;
+            abort_unless(is_numeric($amount) && $amount > 0, 422, 'Stored payment amount is missing.');
+            $response['amount'] = $amount;
+            $response['status'] = 'failed';
+            $response['comment'] = 'Checkout closed by member';
+            DB::table('payu_transactions')->where('id', $payment->id)->update([
+                'response' => json_encode($response),
+                'status' => 'failed',
+                'updated_at' => Carbon::now('Asia/Kolkata'),
+            ]);
+
+            return response()->json(['status' => 'failed']);
+        });
+    }
+
     public function razorpaycallback(Request $request)
     {
         // dd($request->all());

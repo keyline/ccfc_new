@@ -61,6 +61,7 @@ class MobilePayuCancellationTest extends TestCase
     public function test_cancellation_saves_actual_amount_for_admin_and_is_repeatable(): void
     {
         $this->mock(ClubmanPaymentPosting::class)->shouldNotReceive('postAndRecord');
+        $this->payload['reason'] = 'Checkout closed by member';
         foreach ([1, 2] as $attempt) {
             $this->postJson('/api/v2/member/payucancel', $this->payload + ['amount' => 0], $this->headers)
                 ->assertOk()->assertJsonPath('data.payment_status', 'failed');
@@ -69,6 +70,8 @@ class MobilePayuCancellationTest extends TestCase
             $this->assertSame('failed', $payment->status);
             $this->assertSame('50.00', number_format($payment->response('amount'), 2, '.', ''));
             $this->assertSame('mobile_app', $payment->payment_source);
+            $this->assertSame($this->payload['reason'], $payment->response('comment'));
+            $this->assertSame($this->payload['reason'], $payment->response('cancellation_reason'));
         }
     }
 
@@ -87,7 +90,9 @@ class MobilePayuCancellationTest extends TestCase
         $headers = $this->headers;
         $headers['authorization'] = 'invalid';
         $this->postJson('/api/v2/member/payucancel', $this->payload, $headers)->assertUnauthorized();
-        $this->postJson('/api/v2/member/payucancel', array_replace($this->payload, ['reason' => 'unknown']), $this->headers)->assertStatus(422);
+        foreach (['', ['invalid'], str_repeat('a', 501)] as $reason) {
+            $this->postJson('/api/v2/member/payucancel', array_replace($this->payload, ['reason' => $reason]), $this->headers)->assertStatus(422);
+        }
         $this->assertSame(0, DB::table('payu_transactions')->count());
     }
 

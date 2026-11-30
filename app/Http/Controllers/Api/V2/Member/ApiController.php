@@ -2887,7 +2887,7 @@ class ApiController extends Controller
         $validator = Validator::make($data, [
             'id' => 'required|string|max:255',
             'status' => 'required|in:failed',
-            'reason' => 'required|in:checkout_closed',
+            'reason' => 'required|string|max:500',
         ]);
         if ($validator->fails()) {
             return response()->json(['status' => false, 'message' => 'Invalid cancellation data.', 'errors' => $validator->errors(), 'data' => []], 422);
@@ -2917,8 +2917,8 @@ class ApiController extends Controller
             $response['amount'] = $amount;
             $response['txnid'] = $data['id'];
             $response['status'] = 'failure';
-            $response['comment'] = 'Checkout closed by member';
-            $response['cancellation_reason'] = 'checkout_closed';
+            $response['comment'] = $data['reason'];
+            $response['cancellation_reason'] = $data['reason'];
             $values = ['response' => json_encode($response), 'status' => 'failed', 'updated_at' => now()];
             if ($payment) {
                 DB::table('payu_transactions')->where('id', $payment->id)->update($values);

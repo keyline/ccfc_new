@@ -85,6 +85,8 @@ class MobilePayuResponseTest extends TestCase
             $this->assertSame($fails, $result->getData(true)['data']['clubman_posting_failed']);
         } else {
             $this->assertSame(0, DB::table('payu_transactions')->count());
+            $error = $result->getData(true)['errors']['payuResponse'][0];
+            $this->assertSame($tampered ? 'PayU hash mismatch. Check the server merchant salt and unchanged response fields.' : 'Request ID does not match the PayU transaction or payment reference.', $error);
         }
     }
 

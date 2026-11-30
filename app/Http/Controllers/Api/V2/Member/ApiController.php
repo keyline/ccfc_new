@@ -2673,8 +2673,13 @@ class ApiController extends Controller
                 (!is_string($txn_id) && !is_int($txn_id)) || trim((string) $txn_id) === '') {
                 return response()->json(['status' => false, 'message' => 'Invalid payment data.', 'data' => []], 422);
             }
-            if (!$this->validMobilePayuResponse($payuResponse, $requestData)) {
-                return response()->json(['status' => false, 'message' => 'PayU response verification failed.', 'data' => []], 422);
+            $verificationError = null;
+            if (!$this->validMobilePayuResponse($payuResponse, $requestData, $verificationError)) {
+                Log::warning('Mobile PayU verification rejected', ['reason' => $verificationError]);
+                return response()->json([
+                    'status' => false, 'message' => 'PayU response verification failed: ' . $verificationError,
+                    'errors' => ['payuResponse' => [$verificationError]], 'data' => [],
+                ], 422);
             }
             $txn_id = (string) $payuResponse['txnid'];
             $paymentSucceeded = $payuResponse['status'] === 'success';
@@ -2862,24 +2867,34 @@ class ApiController extends Controller
         return response()->json(['status' => $apiStatus, 'message' => $apiMessage, 'data' => $apiResponse], $responseCode);
     }
     /* payu reponse */
-    private function validMobilePayuResponse(array $response, array $data): bool
+    private function validMobilePayuResponse(array $response, array $data, ?string &$failureReason = null): bool
     {
         foreach (['key', 'txnid', 'amount', 'status', 'productinfo', 'firstname', 'email'] as $field) {
             if (!isset($response[$field]) || !is_scalar($response[$field])) {
+                $failureReason = 'Missing or invalid field: ' . $field . '.';
                 return false;
             }
         }
         $references = array_map('strval', array_filter([$response['txnid'], $response['mihpayid'] ?? null, $response['id'] ?? null], 'is_scalar'));
-        if (!in_array((string) $data['id'], $references, true) || !is_numeric($response['amount']) ||
-            round((float) $response['amount'], 2) !== round((float) $data['amount'], 2) ||
-            !in_array($response['status'], ['success', 'failure', 'failed', 'pending'], true)) {
+        if (!in_array((string) $data['id'], $references, true)) {
+            $failureReason = 'Request ID does not match the PayU transaction or payment reference.';
+            return false;
+        }
+        if (!is_numeric($response['amount']) || round((float) $response['amount'], 2) !== round((float) $data['amount'], 2)) {
+            $failureReason = 'Request amount does not match the PayU amount.';
+            return false;
+        }
+        if (!in_array($response['status'], ['success', 'failure', 'failed', 'pending'], true)) {
+            $failureReason = 'Unsupported PayU status.';
             return false;
         }
         if ($response['status'] === 'success' && empty($response['mihpayid']) && empty($response['id'])) {
+            $failureReason = 'Successful payment has no PayU payment reference.';
             return false;
         }
         foreach ($response as $value) {
             if (!is_scalar($value) && $value !== null) {
+                $failureReason = 'PayU response contains a nested value.';
                 return false;
             }
         }
@@ -2887,6 +2902,7 @@ class ApiController extends Controller
             return $gateway->key === $response['key'];
         });
         if (!$gateway || !$gateway->salt()) {
+            $failureReason = 'PayU merchant key is not configured or its salt is missing.';
             return false;
         }
         $fields = [$gateway->salt(), $response['status']];
@@ -2900,7 +2916,11 @@ class ApiController extends Controller
             array_unshift($fields, $response['additionalCharges']);
         }
         $hash = $response['hash'] ?? $data['hash'];
-        return is_string($hash) && hash_equals(hash('sha512', implode('|', $fields)), $hash);
+        if (!is_string($hash) || !hash_equals(hash('sha512', implode('|', $fields)), $hash)) {
+            $failureReason = 'PayU hash mismatch. Check the server merchant salt and unchanged response fields.';
+            return false;
+        }
+        return true;
     }
 
     /* razorpay response */

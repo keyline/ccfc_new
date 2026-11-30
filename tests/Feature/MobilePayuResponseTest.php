@@ -15,7 +15,7 @@ use Tzsk\Payu\Checksum;
 class MobilePayuResponseTest extends TestCase
 {
     /** @dataProvider paymentCases */
-    public function test_callback_saves_and_retries_without_downgrading_success($existingStatus, $clubmanStatus, $fails, $tampered): void
+    public function test_callback_saves_and_retries_without_downgrading_success($existingStatus, $clubmanStatus, $fails, $tampered, $referenceId = 'order_1', $legacy = false): void
     {
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
@@ -42,18 +42,26 @@ class MobilePayuResponseTest extends TestCase
         DB::table('user_devices')->insert(['user_id' => 1, 'app_access_token' => $token]);
         $gateway = config('payu.gateways.money');
         $payload = ['key' => $gateway->key, 'txnid' => 'order_1', 'amount' => '123.45', 'status' => 'success', 'mihpayid' => 'payu_1', 'productinfo' => 'Dues', 'firstname' => 'Member', 'email' => 'test@example.com'];
+        $gatewayReference = 'payu_1';
+        if (is_int($referenceId) || ctype_digit($referenceId)) {
+            unset($payload['mihpayid']);
+            $payload['id'] = (int) $referenceId;
+            $gatewayReference = (string) $referenceId;
+        }
+        $storedTransactionId = $legacy ? (string) $referenceId : 'order_1';
+        $rejected = $tampered || $referenceId === 'wrong';
         $payload['hash'] = Checksum::with($gateway->salt())->generate($payload, true);
         if ($existingStatus) {
             DB::table('payu_transactions')->insert([
                 'paid_for_id' => 1, 'paid_for_type' => \App\Models\User::class,
-                'transaction_id' => 'order_1', 'gateway' => 'PayU', 'body' => '', 'destination' => 'status',
+                'transaction_id' => $storedTransactionId, 'gateway' => 'PayU', 'body' => '', 'destination' => 'status',
                 'hash' => $payload['hash'], 'response' => json_encode($payload), 'status' => $existingStatus,
                 'clubman_status' => $clubmanStatus,
             ]);
         }
         $posting = $this->mock(ClubmanPaymentPosting::class);
-        if (!$tampered && $clubmanStatus !== 'success') {
-            $expectation = $posting->shouldReceive('postAndRecord')->once()->with('order_1', 'M1', 'payu_1', 123.45, 'payu_1', 'PayU payment against outstanding', 'PayU');
+        if (!$rejected && $clubmanStatus !== 'success') {
+            $expectation = $posting->shouldReceive('postAndRecord')->once()->with($storedTransactionId, 'M1', $gatewayReference, 123.45, $gatewayReference, 'PayU payment against outstanding', 'PayU');
             if ($fails) {
                 $expectation->andThrow(new \RuntimeException('Clubman unavailable'));
             } else {
@@ -66,12 +74,13 @@ class MobilePayuResponseTest extends TestCase
             $payload['amount'] = '1.00';
         }
         $request = Request::create('/api/v2/member/payuresponse', 'POST', [], [], [], ['HTTP_KEY' => 'facb6e0a6fcbe200dca2fb60dec75be7', 'HTTP_AUTHORIZATION' => $token], json_encode([
-            'amount' => $payload['amount'], 'hash' => $payload['hash'], 'id' => 'order_1', 'status' => 'success', 'payuResponse' => $payload,
+            'amount' => $payload['amount'], 'hash' => $payload['hash'], 'id' => $referenceId, 'status' => 'success', 'payuResponse' => $payload,
         ]));
         $result = (new ApiController())->payuResponse($request);
-        $this->assertSame($tampered ? 422 : 200, $result->getStatusCode());
-        if (!$tampered) {
+        $this->assertSame($rejected ? 422 : 200, $result->getStatusCode());
+        if (!$rejected) {
             $this->assertSame(1, DB::table('payu_transactions')->count());
+            $this->assertSame($storedTransactionId, DB::table('payu_transactions')->value('transaction_id'));
             $this->assertSame('successful', DB::table('payu_transactions')->value('status'));
             $this->assertSame($fails, $result->getData(true)['data']['clubman_posting_failed']);
         } else {
@@ -89,6 +98,10 @@ class MobilePayuResponseTest extends TestCase
             'already posted' => ['successful', 'success', false, false],
             'Clubman unavailable' => [null, null, true, false],
             'tampered amount' => [null, null, false, true],
+            'numeric SDK payment reference' => [null, null, false, false, 32087506724],
+            'string SDK payment reference' => [null, null, false, false, '32087506724'],
+            'legacy SDK payment record' => ['successful', 'success', false, false, 32087506724, true],
+            'unrelated transaction reference' => [null, null, false, false, 'wrong'],
         ];
     }
 }

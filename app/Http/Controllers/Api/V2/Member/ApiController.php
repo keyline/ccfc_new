@@ -2669,12 +2669,14 @@ class ApiController extends Controller
             $payuResponse               = $requestData['payuResponse'];
             $payuResponse               = is_array($payuResponse) ? $payuResponse : json_decode((string) $payuResponse, true);
             $paymentSucceeded           = in_array(strtolower((string) $status), ['success', 'successful'], true);
-            if (!is_array($payuResponse) || !is_numeric($amount) || $amount <= 0 || !is_string($txn_id) || trim($txn_id) === '') {
+            if (!is_array($payuResponse) || !is_numeric($amount) || $amount <= 0 ||
+                (!is_string($txn_id) && !is_int($txn_id)) || trim((string) $txn_id) === '') {
                 return response()->json(['status' => false, 'message' => 'Invalid payment data.', 'data' => []], 422);
             }
             if (!$this->validMobilePayuResponse($payuResponse, $requestData)) {
                 return response()->json(['status' => false, 'message' => 'PayU response verification failed.', 'data' => []], 422);
             }
+            $txn_id = (string) $payuResponse['txnid'];
             $paymentSucceeded = $payuResponse['status'] === 'success';
             $clubmanPostingFailed = false;
 
@@ -2685,6 +2687,12 @@ class ApiController extends Controller
                 if ($checkUser) {
                     if ($checkUser->status == 'ACTIVE' || $checkUser->status == 'INACTIVE') {
                         $existingPayment = DB::table('payu_transactions')->where('transaction_id', $txn_id)->first();
+                        if (!$existingPayment && (string) $requestData['id'] !== $txn_id) {
+                            $existingPayment = DB::table('payu_transactions')->where('transaction_id', (string) $requestData['id'])->where('gateway', 'PayU')->first();
+                            if ($existingPayment) {
+                                $txn_id = $existingPayment->transaction_id;
+                            }
+                        }
                         if ($existingPayment && ((int) $existingPayment->paid_for_id !== (int) $uId || $existingPayment->paid_for_type !== User::class)) {
                             return response()->json(['status' => false, 'message' => 'Payment belongs to another member.', 'data' => []], 403);
                         }
@@ -2861,7 +2869,8 @@ class ApiController extends Controller
                 return false;
             }
         }
-        if ((string) $response['txnid'] !== $data['id'] || !is_numeric($response['amount']) ||
+        $references = array_map('strval', array_filter([$response['txnid'], $response['mihpayid'] ?? null, $response['id'] ?? null], 'is_scalar'));
+        if (!in_array((string) $data['id'], $references, true) || !is_numeric($response['amount']) ||
             round((float) $response['amount'], 2) !== round((float) $data['amount'], 2) ||
             !in_array($response['status'], ['success', 'failure', 'failed', 'pending'], true)) {
             return false;

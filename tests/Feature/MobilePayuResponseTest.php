@@ -15,7 +15,7 @@ use Tzsk\Payu\Checksum;
 class MobilePayuResponseTest extends TestCase
 {
     /** @dataProvider paymentCases */
-    public function test_callback_saves_and_retries_without_downgrading_success($existingStatus, $clubmanStatus, $fails, $tampered, $referenceId = 'order_1', $legacy = false): void
+    public function test_callback_saves_and_retries_without_downgrading_success($existingStatus, $clubmanStatus, $fails, $tampered, $referenceId = 'order_1', $legacy = false, $sdkWrapped = false): void
     {
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
@@ -73,9 +73,13 @@ class MobilePayuResponseTest extends TestCase
         if ($tampered) {
             $payload['amount'] = '1.00';
         }
-        $request = Request::create('/api/v2/member/payuresponse', 'POST', [], [], [], ['HTTP_KEY' => 'facb6e0a6fcbe200dca2fb60dec75be7', 'HTTP_AUTHORIZATION' => $token], json_encode([
+        $requestData = [
             'amount' => $payload['amount'], 'hash' => $payload['hash'], 'id' => $referenceId, 'status' => 'success', 'payuResponse' => $payload,
-        ]));
+        ];
+        if ($sdkWrapped) {
+            $requestData = ['status' => 'success', 'payuResponse' => ['result' => $payload, 'status' => 'success']];
+        }
+        $request = Request::create('/api/v2/member/payuresponse', 'POST', [], [], [], ['HTTP_KEY' => 'facb6e0a6fcbe200dca2fb60dec75be7', 'HTTP_AUTHORIZATION' => $token], json_encode($requestData));
         $result = (new ApiController())->payuResponse($request);
         $this->assertSame($rejected ? 422 : 200, $result->getStatusCode());
         if (!$rejected) {
@@ -94,6 +98,8 @@ class MobilePayuResponseTest extends TestCase
     {
         return [
             'new payment' => [null, null, false, false],
+            'wrapped UPI SDK response' => [null, null, false, false, 'order_1', false, true],
+            'tampered wrapped SDK response' => [null, null, false, true, 'order_1', false, true],
             'pending payment' => ['pending', null, false, false],
             'failed payment' => ['failed', null, false, false],
             'Clubman retry' => ['successful', 'failure', false, false],

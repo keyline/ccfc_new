@@ -2652,6 +2652,22 @@ class ApiController extends Controller
         if (!is_array($requestData)) {
             return response()->json(['status' => false, 'message' => 'Not JSON', 'data' => []], 422);
         }
+        $sdkResponse = $requestData['payuResponse'] ?? null;
+        if (is_string($sdkResponse)) {
+            $sdkResponse = json_decode($sdkResponse, true);
+        }
+        if (is_array($sdkResponse) && isset($sdkResponse['result']) && is_array($sdkResponse['result'])) {
+            $sdkResponse = $sdkResponse['result'];
+        }
+        if (is_array($sdkResponse)) {
+            $requestData['payuResponse'] = $sdkResponse;
+            $requestData += [
+                'amount' => $sdkResponse['amount'] ?? null,
+                'hash' => $sdkResponse['hash'] ?? null,
+                'id' => $sdkResponse['txnid'] ?? null,
+                'status' => $sdkResponse['status'] ?? null,
+            ];
+        }
         $requiredFields     = ['amount', 'hash', 'id', 'status', 'payuResponse'];
         $headerData         = $request->header();
         if (!$this->validateArray($requiredFields, $requestData)) {

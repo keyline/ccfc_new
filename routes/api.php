@@ -80,6 +80,7 @@ Route::prefix('v2')->group(function () {
         Route::post('member/billinglist', [ApiController::class,'billingList'])->name('api.v2.member.billinglist.billingList');
         Route::post('member/billingdetail', [ApiController::class,'billingDetail'])->name('api.v2.member.billingdetail.billingDetail');
         Route::post('member/billingreport', [ApiController::class,'billingReport'])->name('api.v2.member.billingreport.billingReport');
+        Route::get('member/paymentcredentials', [ApiController::class, 'paymentCredentials'])->name('api.v2.member.paymentcredentials');
         Route::post('member/payuresponse', [ApiController::class,'payuResponse'])->name('api.v2.member.payuresponse.payuResponse');
         Route::post('member/payucancel', [ApiController::class, 'payuCancel'])->name('api.v2.member.payucancel');
         Route::post('member/razorpayResponse', [ApiController::class,'razorpayResponse'])->name('api.v2.member.razorpayResponse.razorpayResponse');

@@ -2639,6 +2639,29 @@ class ApiController extends Controller
     }
     /* make payment */
     /* payu reponse */
+    public function paymentCredentials(Request $request)
+    {
+        if ($request->header('key') !== 'facb6e0a6fcbe200dca2fb60dec75be7' ||
+            !$this->tokenAuth((string) $request->header('authorization', ''))['status']) {
+            return response()->json(['status' => false, 'message' => 'Unauthenticated request.', 'data' => []], 401);
+        }
+
+        $gateway = config('payu.gateways.' . config('payu.default'));
+        $razorpayKey = config('services.razorpay.key');
+        if (!$gateway || empty($gateway->key) || empty($razorpayKey)) {
+            return response()->json(['status' => false, 'message' => 'Payment keys are not configured.', 'data' => []], 503);
+        }
+
+        return response()->json([
+            'status' => true,
+            'message' => 'Payment keys available.',
+            'data' => [
+                'razorpay' => ['key_id' => $razorpayKey],
+                'payu' => ['key' => $gateway->key, 'mode' => $gateway->mode],
+            ],
+        ])->header('Cache-Control', 'no-store');
+    }
+
     public function payuResponse(Request $request)
     {
         $project_key        = 'facb6e0a6fcbe200dca2fb60dec75be7';

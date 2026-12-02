@@ -2569,7 +2569,6 @@ class ApiController extends Controller
                 $expiry                     = date('d/m/Y H:i:s', $getTokenValue['data'][4]);
                 $checkUser                  = User::where('id', '=', $uId)->first();
                 if ($checkUser) {
-                    abort_unless($checkUser->user_code === 'B47CEO', 403, 'PayU is currently unavailable for this member.');
                     if ($checkUser->status == 'ACTIVE' || $checkUser->status == 'INACTIVE') {
                         /******************* Insert into payment bill table  ********************/
                         $m_bill_data['membership_no']   = $checkUser->user_code;
@@ -2654,7 +2653,7 @@ class ApiController extends Controller
             'message' => 'Payment keys available.',
             'data' => [
                 'razorpay' => ['key_id' => $razorpayKey],
-                'payu' => ['key' => $gateway->key, 'mode' => $gateway->mode, 'enabled' => $user && $user->user_code === 'B47CEO'],
+                'payu' => ['key' => $gateway->key, 'mode' => $gateway->mode, 'enabled' => true],
             ],
         ])->header('Cache-Control', 'no-store');
     }
@@ -2662,7 +2661,6 @@ class ApiController extends Controller
     public function paymentHash(Request $request)
     {
         $user = $this->mobilePaymentUser($request);
-        abort_unless($user->user_code === 'B47CEO', 403);
         $data = $request->validate([
             'hashName' => 'required|string|max:100',
             'hashString' => 'required|string|max:10000',
@@ -2670,6 +2668,23 @@ class ApiController extends Controller
         ]);
         $gateway = config('payu.gateways.' . config('payu.default'));
         abort_unless($gateway && $gateway->key && $gateway->salt(), 503, 'PayU is not configured.');
+        if ($data['hashName'] === 'quickPayEvent') {
+            abort_unless(preg_match('/^(.*)\|([^|]+)\|$/s', $data['hashString'], $parts), 422, 'Invalid Quick Pay hash format.');
+            $payload = json_decode($parts[1], true);
+            abort_unless(is_array($payload) && !Validator::make($payload, [
+                'amount' => 'required|numeric|gt:0|max:10000000',
+                'requestId' => 'required|string|max:100',
+                'requestType' => 'required|in:quickpay',
+                'deviceId' => 'required|string|max:100',
+                'userCredential' => 'required|string',
+            ])->fails() && strtotime($parts[2]) !== false, 422, 'Invalid Quick Pay payload.');
+            abort_unless($payload['userCredential'] === $gateway->key . ':' . $user->user_code,
+                422, 'Invalid member credential.');
+            // Hash the SDK string unchanged: its JSON bytes and timestamp are signed by PayU.
+            return response()->json(['status' => true, 'data' => [
+                $data['hashName'] => hash('sha512', $data['hashString'] . $gateway->salt() . ($data['postSalt'] ?? '')),
+            ]])->header('Cache-Control', 'no-store');
+        }
         abort_unless(strpos($data['hashString'], $gateway->key . '|') === 0, 422, 'Invalid merchant key.');
         $fields = explode('|', $data['hashString']);
         if ($data['hashName'] === 'payment_hash' || count($fields) > 5) {

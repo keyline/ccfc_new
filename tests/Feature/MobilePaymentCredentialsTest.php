@@ -75,6 +75,23 @@ class MobilePaymentCredentialsTest extends TestCase
             ->assertOk()->assertJsonPath('data.payment_hash', hash('sha512', $paymentString . 'private_payu_saltextra'));
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'payment_hash', 'hashString' => str_replace('12.34', '1.00', $paymentString)], $headers)->assertStatus(422);
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'another_hash', 'hashString' => str_replace('owned_txn', 'other_txn', $paymentString)], $headers)->assertStatus(422);
+        $gateway = config('payu.gateways.money');
+        config(['payu.gateways.money' => new PayuMoney(['key' => 'gtKFFx', 'salt' => 'private_payu_salt', 'mode' => 'test'])]);
+        $quickPayString = '{"amount":1.25,"userToken":"","phone":"","requestId":"69b90e672bb06a0db9a71796196459914","requestType":"quickpay","deviceId":"af74b4cd-d100-4df9-9e32-bc51a075fe7c","userCredential":"gtKFFx:B47CEO"}|Wed, 02 Dec 2026 07:27:39 GMT|';
+        $quickPay = $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'quickPayEvent', 'hashString' => $quickPayString], $headers);
+        $quickPay->assertOk()->assertExactJson(['status' => true, 'data' => ['quickPayEvent' => hash('sha512', $quickPayString . 'private_payu_salt')]]);
+        $this->assertStringContainsString('no-store', $quickPay->headers->get('Cache-Control'));
+        foreach ([
+            str_replace('B47CEO', 'OTHER', $quickPayString),
+            str_replace('gtKFFx', 'wrong_key', $quickPayString),
+            str_replace('1.25', '-1', $quickPayString),
+            str_replace('quickpay', 'refund', $quickPayString),
+            'not-json|Wed, 02 Dec 2026 07:27:39 GMT|',
+            '{"amount":1.25}',
+        ] as $invalidString) {
+            $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'quickPayEvent', 'hashString' => $invalidString], $headers)->assertStatus(422);
+        }
+        config(['payu.gateways.money' => $gateway]);
         \Illuminate\Support\Facades\Http::fake([
             'api.razorpay.com/v1/orders' => \Illuminate\Support\Facades\Http::response(['id' => 'order_123', 'amount' => 12345, 'currency' => 'INR']),
         ]);
@@ -84,8 +101,9 @@ class MobilePaymentCredentialsTest extends TestCase
         $this->postJson('/api/v2/member/razorpayorder', ['amount' => '-1'], $headers)->assertStatus(422);
         $this->postJson('/api/v2/member/razorpayorder', ['amount' => '1.001'], $headers)->assertStatus(422);
         DB::table('users')->where('id', 1)->update(['user_code' => 'OTHER']);
-        $this->getJson(route('api.v2.member.paymentcredentials'), $headers)->assertJsonPath('data.payu.enabled', false);
-        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'vas_for_mobile_sdk', 'hashString' => 'public_payu_key|vas_for_mobile_sdk|default|'], $headers)->assertStatus(403);
+        $this->getJson(route('api.v2.member.paymentcredentials'), $headers)->assertJsonPath('data.payu.enabled', true);
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'vas_for_mobile_sdk', 'hashString' => 'public_payu_key|vas_for_mobile_sdk|default|'], $headers)->assertOk();
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'payment_hash', 'hashString' => $paymentString], $headers)->assertStatus(422);
         config(['services.razorpay.key' => null]);
         $this->getJson(route('api.v2.member.paymentcredentials'), $headers)->assertStatus(503);
     }

@@ -1,0 +1,380 @@
+{
+  "info": {
+    "name": "CCFC Dynamic Payment API",
+    "description": "Local payment API checks. Set base_url and member_token for the target server. Authorization uses the raw member token, without a Bearer prefix. Run Authentication guards without a token. Member checks do not charge or create payments. The optional order request creates a gateway order but does not charge money. Deploy the backend before testing the updated app.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000/api/v2/member"
+    },
+    {
+      "key": "project_key",
+      "value": "facb6e0a6fcbe200dca2fb60dec75be7"
+    },
+    {
+      "key": "member_token",
+      "value": ""
+    },
+    {
+      "key": "payu_key",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Authentication guards",
+      "item": [
+        {
+          "name": "Credentials require authentication",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "key",
+                "value": "{{project_key}}"
+              }
+            ],
+            "url": "{{base_url}}/paymentcredentials"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Hash requires authentication",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "key",
+                "value": "{{project_key}}"
+              }
+            ],
+            "url": "{{base_url}}/paymenthash",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"hashName\": \"payment_hash\",\n  \"hashString\": \"invalid\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Order requires authentication",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "key",
+                "value": "{{project_key}}"
+              }
+            ],
+            "url": "{{base_url}}/razorpayorder",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"1.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Member checks (set member_token)",
+      "item": [
+        {
+          "name": "Read dynamic public credentials",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "key",
+                "value": "{{project_key}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "{{member_token}}"
+              }
+            ],
+            "url": "{{base_url}}/paymentcredentials"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Public keys available', () => { pm.expect(body.status).to.eql(true); pm.expect(body.data.razorpay.key_id).to.be.a('string'); pm.expect(body.data.payu.key).to.be.a('string'); pm.expect(body.data.payu.mode).to.be.oneOf(['test','live']); });",
+                  "pm.test('No gateway secrets', () => { pm.expect(body.data.razorpay).not.to.have.property('secret'); pm.expect(body.data.payu).not.to.have.property('salt'); });",
+                  "pm.collectionVariables.set('payu_key', body.data.payu.key);",
+                  "pm.collectionVariables.set('payu_enabled', String(body.data.payu.enabled));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject zero order amount",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "key",
+                "value": "{{project_key}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "{{member_token}}"
+              }
+            ],
+            "url": "{{base_url}}/razorpayorder",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"0\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject excess decimal places",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "key",
+                "value": "{{project_key}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "{{member_token}}"
+              }
+            ],
+            "url": "{{base_url}}/razorpayorder",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"1.001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Generate PayU SDK hash",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "key",
+                "value": "{{project_key}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "{{member_token}}"
+              }
+            ],
+            "url": "{{base_url}}/paymenthash",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"hashName\": \"vas_for_mobile_sdk_hash\",\n  \"hashString\": \"{{payu_key}}|vas_for_mobile_sdk|default|\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const enabled = pm.collectionVariables.get('payu_enabled') === 'true';",
+                  "pm.test('PayU member access enforced', () => pm.response.to.have.status(enabled ? 200 : 403));",
+                  "if (enabled) pm.test('SHA-512 returned', () => pm.expect(pm.response.json().data.vas_for_mobile_sdk_hash).to.match(/^[a-f0-9]{128}$/));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Optional gateway order (creates an order)",
+      "item": [
+        {
+          "name": "Create Razorpay order without charging",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "key",
+                "value": "{{project_key}}"
+              },
+              {
+                "key": "Authorization",
+                "value": "{{member_token}}"
+              }
+            ],
+            "url": "{{base_url}}/razorpayorder",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": \"1.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Order returned', () => { const d = pm.response.json().data; pm.expect(d.id).to.be.a('string'); pm.expect(d.amount).to.eql(100); pm.expect(d.currency).to.eql('INR'); pm.expect(d.key_id).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

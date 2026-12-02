@@ -21,12 +21,30 @@ class MobilePaymentCredentialsTest extends TestCase
     public function test_credentials_require_authentication(): void
     {
         $this->getJson(route('api.v2.member.paymentcredentials'))->assertStatus(401);
+        $this->postJson('/api/v2/member/paymenthash', [])->assertStatus(401);
+        $this->postJson('/api/v2/member/razorpayorder', [])->assertStatus(401);
     }
 
     public function test_returns_public_keys_only_and_handles_missing_configuration(): void
     {
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('user_code');
+            $table->string('status');
+            $table->softDeletes();
+        });
+        DB::table('users')->insert(['id' => 1, 'name' => 'Member', 'user_code' => 'B47CEO', 'status' => 'ACTIVE']);
+        Schema::create('payment_details', function (Blueprint $table) {
+            $table->id();
+            $table->string('payu_txnid');
+            $table->string('membership_no');
+            $table->string('pg_name');
+            $table->decimal('amount', 12, 2);
+        });
+        DB::table('payment_details')->insert(['payu_txnid' => 'owned_txn', 'membership_no' => 'B47CEO', 'pg_name' => 'payu', 'amount' => '12.34']);
         Schema::create('user_devices', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('user_id');
@@ -44,9 +62,30 @@ class MobilePaymentCredentialsTest extends TestCase
         $response = $this->getJson(route('api.v2.member.paymentcredentials'), $headers);
         $response->assertOk()->assertExactJson([
             'status' => true, 'message' => 'Payment keys available.',
-            'data' => ['razorpay' => ['key_id' => 'rzp_test_public'], 'payu' => ['key' => 'public_payu_key', 'mode' => 'test']],
+            'data' => ['razorpay' => ['key_id' => 'rzp_test_public'], 'payu' => ['key' => 'public_payu_key', 'mode' => 'test', 'enabled' => true]],
         ]);
         $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'vas_for_mobile_sdk', 'hashString' => 'public_payu_key|vas_for_mobile_sdk|default|'], $headers)
+            ->assertOk()->assertJsonPath('data.vas_for_mobile_sdk', hash('sha512', 'public_payu_key|vas_for_mobile_sdk|default|private_payu_salt'));
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'payment_hash', 'hashString' => 'wrong_key|'], $headers)->assertStatus(422);
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'refund', 'hashString' => 'public_payu_key|cancel_refund_transaction|anything|'], $headers)->assertStatus(422);
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'cards', 'hashString' => 'public_payu_key|get_user_cards|public_payu_key:OTHER|'], $headers)->assertStatus(422);
+        $paymentString = 'public_payu_key|owned_txn|12.34|B47CEO|Member|member@example.com|B47CEO||||||||||';
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'payment_hash', 'hashString' => $paymentString, 'postSalt' => 'extra'], $headers)
+            ->assertOk()->assertJsonPath('data.payment_hash', hash('sha512', $paymentString . 'private_payu_saltextra'));
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'payment_hash', 'hashString' => str_replace('12.34', '1.00', $paymentString)], $headers)->assertStatus(422);
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'another_hash', 'hashString' => str_replace('owned_txn', 'other_txn', $paymentString)], $headers)->assertStatus(422);
+        \Illuminate\Support\Facades\Http::fake([
+            'api.razorpay.com/v1/orders' => \Illuminate\Support\Facades\Http::response(['id' => 'order_123', 'amount' => 12345, 'currency' => 'INR']),
+        ]);
+        $this->postJson('/api/v2/member/razorpayorder', ['amount' => '123.45'], $headers)
+            ->assertOk()->assertExactJson(['status' => true, 'data' => ['id' => 'order_123', 'amount' => 12345, 'currency' => 'INR', 'key_id' => 'rzp_test_public']]);
+        \Illuminate\Support\Facades\Http::assertSent(fn ($request) => $request['amount'] === 12345 && $request['notes']['user_id'] === 'B47CEO');
+        $this->postJson('/api/v2/member/razorpayorder', ['amount' => '-1'], $headers)->assertStatus(422);
+        $this->postJson('/api/v2/member/razorpayorder', ['amount' => '1.001'], $headers)->assertStatus(422);
+        DB::table('users')->where('id', 1)->update(['user_code' => 'OTHER']);
+        $this->getJson(route('api.v2.member.paymentcredentials'), $headers)->assertJsonPath('data.payu.enabled', false);
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'vas_for_mobile_sdk', 'hashString' => 'public_payu_key|vas_for_mobile_sdk|default|'], $headers)->assertStatus(403);
         config(['services.razorpay.key' => null]);
         $this->getJson(route('api.v2.member.paymentcredentials'), $headers)->assertStatus(503);
     }

@@ -81,6 +81,8 @@ Route::prefix('v2')->group(function () {
         Route::post('member/billingdetail', [ApiController::class,'billingDetail'])->name('api.v2.member.billingdetail.billingDetail');
         Route::post('member/billingreport', [ApiController::class,'billingReport'])->name('api.v2.member.billingreport.billingReport');
         Route::get('member/paymentcredentials', [ApiController::class, 'paymentCredentials'])->name('api.v2.member.paymentcredentials');
+        Route::post('member/paymenthash', [ApiController::class, 'paymentHash'])->middleware('throttle:60,1,mobile-payment-hash');
+        Route::post('member/razorpayorder', [ApiController::class, 'razorpayOrder'])->middleware('throttle:10,1,mobile-payment-order');
         Route::post('member/payuresponse', [ApiController::class,'payuResponse'])->name('api.v2.member.payuresponse.payuResponse');
         Route::post('member/payucancel', [ApiController::class, 'payuCancel'])->name('api.v2.member.payucancel');
         Route::post('member/razorpayResponse', [ApiController::class,'razorpayResponse'])->name('api.v2.member.razorpayResponse.razorpayResponse');

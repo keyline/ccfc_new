@@ -17,9 +17,9 @@ use Tests\TestCase;
 class MobileRazorpayAmountTest extends TestCase
 {
     /** @dataProvider attempts */
-    public function test_attempt_amount_and_status_are_saved_for_admin($status, $amount, $expectedStatus): void
+    public function test_attempt_amount_and_status_are_saved_for_admin($status, $amount, $expectedStatus, $callback = null): void
     {
-        config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
+        config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:', 'services.razorpay.key' => 'test_key', 'services.razorpay.secret' => 'test_secret']);
         DB::purge('sqlite');
         Schema::create('users', function (Blueprint $table) {
             $table->id();
@@ -50,7 +50,7 @@ class MobileRazorpayAmountTest extends TestCase
         };
         $request = Request::create('/api/v2/member/razorpayResponse', 'POST', [], [], [], [
             'HTTP_KEY' => 'facb6e0a6fcbe200dca2fb60dec75be7', 'HTTP_AUTHORIZATION' => $token,
-        ], json_encode(['amount' => $amount, 'status' => $status, 'data' => ['error' => ['description' => 'Attempt incomplete']]]));
+        ], json_encode(['amount' => $amount, 'status' => $status, 'data' => $callback ?? ['error' => ['description' => 'Attempt incomplete']]]));
         $result = $controller->razorpayResponse($request)->getData(true);
         if ($expectedStatus === null) {
             $this->assertFalse($result['status']);
@@ -78,6 +78,7 @@ class MobileRazorpayAmountTest extends TestCase
             ['pending', 0, null],
             ['failed', -1, null],
             ['pending', 'invalid', null],
+            ['success', '123.45', null, ['razorpay_payment_id' => 'pay_fake', 'razorpay_order_id' => 'order_fake', 'razorpay_signature' => str_repeat('0', 64)]],
         ];
     }
 }

@@ -2543,6 +2543,7 @@ class ApiController extends Controller
     /* make payment */
     public function makePayment(Request $request)
     {
+        $request->validate(['amount' => ['required', 'numeric', 'min:1', 'max:10000000', 'regex:/^\d+(\.\d{1,2})?$/']]);
         $project_key        = 'facb6e0a6fcbe200dca2fb60dec75be7';
         $apiStatus          = TRUE;
         $apiMessage         = '';
@@ -2641,11 +2642,7 @@ class ApiController extends Controller
     /* payu reponse */
     public function paymentCredentials(Request $request)
     {
-        if ($request->header('key') !== 'facb6e0a6fcbe200dca2fb60dec75be7' ||
-            !$this->tokenAuth((string) $request->header('authorization', ''))['status']) {
-            return response()->json(['status' => false, 'message' => 'Unauthenticated request.', 'data' => []], 401);
-        }
-
+        $user = $this->mobilePaymentUser($request);
         $gateway = config('payu.gateways.' . config('payu.default'));
         $razorpayKey = config('services.razorpay.key');
         if (!$gateway || empty($gateway->key) || empty($razorpayKey)) {
@@ -2657,9 +2654,80 @@ class ApiController extends Controller
             'message' => 'Payment keys available.',
             'data' => [
                 'razorpay' => ['key_id' => $razorpayKey],
-                'payu' => ['key' => $gateway->key, 'mode' => $gateway->mode],
+                'payu' => ['key' => $gateway->key, 'mode' => $gateway->mode, 'enabled' => $user && $user->user_code === 'B47CEO'],
             ],
         ])->header('Cache-Control', 'no-store');
+    }
+
+    public function paymentHash(Request $request)
+    {
+        $user = $this->mobilePaymentUser($request);
+        abort_unless($user->user_code === 'B47CEO', 403);
+        $data = $request->validate([
+            'hashName' => 'required|string|max:100',
+            'hashString' => 'required|string|max:10000',
+            'postSalt' => 'nullable|string|max:2000',
+        ]);
+        $gateway = config('payu.gateways.' . config('payu.default'));
+        abort_unless($gateway && $gateway->key && $gateway->salt(), 503, 'PayU is not configured.');
+        abort_unless(strpos($data['hashString'], $gateway->key . '|') === 0, 422, 'Invalid merchant key.');
+        $fields = explode('|', $data['hashString']);
+        if ($data['hashName'] === 'payment_hash' || count($fields) > 5) {
+            $attempt = PaymentDetail::where('payu_txnid', $fields[1] ?? '')
+                ->where('membership_no', $user->user_code)->where('pg_name', 'payu')->first();
+            abort_unless($attempt && is_numeric($fields[2] ?? null) &&
+                round((float) $attempt->amount, 2) === round((float) $fields[2], 2) &&
+                ($fields[3] ?? '') === $user->user_code && ($fields[6] ?? '') === $user->user_code,
+                422, 'Invalid payment attempt.');
+        } else {
+            abort_unless(in_array($fields[1] ?? '', [
+                'vas_for_mobile_sdk', 'payment_related_details_for_mobile_sdk', 'get_merchant_ibibo_codes',
+                'eligibleBinsForEMI', 'getEmiAmountAccordingToInterest', 'check_offer_status', 'check_isDomestic',
+                'get_user_cards', 'delete_user_card', 'edit_user_card', 'save_user_card',
+                'get_payment_instrument', 'delete_payment_instrument', 'get_payment_details',
+            ], true), 422, 'Unsupported SDK hash command.');
+            if (in_array($fields[1], ['get_user_cards', 'delete_user_card', 'edit_user_card', 'save_user_card', 'get_payment_instrument', 'delete_payment_instrument', 'get_payment_details', 'payment_related_details_for_mobile_sdk'], true)) {
+                abort_unless(($fields[2] ?? '') === $gateway->key . ':' . $user->user_code ||
+                    ($fields[1] === 'payment_related_details_for_mobile_sdk' && ($fields[2] ?? '') === 'default'),
+                    422, 'Invalid member credential.');
+            }
+        }
+        return response()->json(['status' => true, 'data' => [
+            $data['hashName'] => hash('sha512', $data['hashString'] . $gateway->salt() . ($data['postSalt'] ?? '')),
+        ]])->header('Cache-Control', 'no-store');
+    }
+
+    public function razorpayOrder(Request $request)
+    {
+        $user = $this->mobilePaymentUser($request);
+        $data = $request->validate(['amount' => ['required', 'numeric', 'min:1', 'max:10000000', 'regex:/^\d+(\.\d{1,2})?$/']]);
+        $key = config('services.razorpay.key');
+        $secret = config('services.razorpay.secret');
+        abort_unless($key && $secret, 503, 'Razorpay is not configured.');
+        try {
+            $order = Http::withBasicAuth($key, $secret)->timeout(20)->post('https://api.razorpay.com/v1/orders', [
+                'amount' => (int) round((float) $data['amount'] * 100),
+                'currency' => 'INR',
+                'receipt' => bin2hex(random_bytes(16)),
+                'notes' => ['user_id' => $user->user_code, 'user_name' => $user->name],
+            ])->throw()->json();
+            return response()->json(['status' => true, 'data' => [
+                'id' => $order['id'], 'amount' => $order['amount'], 'currency' => $order['currency'], 'key_id' => $key,
+            ]]);
+        } catch (\Throwable $exception) {
+            Log::error('Mobile Razorpay order failed', ['user_id' => $user->id, 'error' => $exception->getMessage()]);
+            return response()->json(['status' => false, 'message' => 'Payment could not be started.', 'data' => []], 502);
+        }
+    }
+
+    private function mobilePaymentUser(Request $request): User
+    {
+        abort_unless($request->header('key') === 'facb6e0a6fcbe200dca2fb60dec75be7', 401);
+        $token = $this->tokenAuth((string) $request->header('authorization', ''));
+        abort_unless($token['status'], 401);
+        $user = User::find($token['data'][1]);
+        abort_unless($user && in_array($user->status, ['ACTIVE', 'INACTIVE'], true), 403);
+        return $user;
     }
 
     public function payuResponse(Request $request)
@@ -3094,8 +3162,11 @@ class ApiController extends Controller
             }
             $amountInPaise = (int) round((float) $requestData['amount'] * 100);
             if ($requestData['status'] == 'success') {                
-                $requiredFields = ['razorpay_payment_id', 'razorpay_order_id', 'razorpay_signature'];
-                if (!is_array($data) || !$this->validateArray($requiredFields, $data)) {
+                if (!is_array($data) || Validator::make($data, [
+                    'razorpay_payment_id' => 'required|string|max:100',
+                    'razorpay_order_id' => 'required|string|max:100',
+                    'razorpay_signature' => 'required|string|size:64',
+                ])->fails()) {
                     $apiStatus = false;
                     $apiMessage = 'All Data Are Not Present !!!';
                     return $this->response_to_json($apiStatus, $apiMessage, []);
@@ -3111,7 +3182,12 @@ class ApiController extends Controller
                     config('services.razorpay.key'),
                     config('services.razorpay.secret')
                 );
+                $api->utility->verifyPaymentSignature($data);
                 $payment = $api->payment->fetch($payment_id);
+                $order = $api->order->fetch($order_id);
+                if ($payment->order_id !== $order_id || ($order->notes['user_id'] ?? null) !== $checkUser->user_code) {
+                    return $this->response_to_json(false, 'Payment does not belong to this member or order.', []);
+                }
                 $amount = $payment->amount / 100;
                 $status = $payment->status;
 
@@ -3130,9 +3206,10 @@ class ApiController extends Controller
                 // ✅ Prevent duplicate entry
                 $checkTxn = DB::table('payu_transactions')->where('transaction_id', $payment_id)->count();
                 if ($checkTxn > 0) {
+                    $storedPayment = DB::table('payu_transactions')->where('transaction_id', $payment_id)->first();
                     $apiStatus = true;
                     $apiMessage = 'Transaction Already Exists.';
-                    return $this->response_to_json($apiStatus, $apiMessage, []);
+                    return $this->response_to_json($apiStatus, $apiMessage, ['payment_status' => $storedPayment->status]);
                 }
 
 
@@ -3155,7 +3232,7 @@ class ApiController extends Controller
                 DB::table('payu_transactions')->insert($postData);
 
                 if ($status !== 'captured') {
-                    return $this->response_to_json(true, $status === 'failed' ? 'Payment Failed !!!' : 'Payment Pending !!!', []);
+                    return $this->response_to_json(true, $status === 'failed' ? 'Payment Failed !!!' : 'Payment Pending !!!', ['payment_status' => $status === 'failed' ? 'failed' : 'pending']);
                 }
 
                 $clubmanPostingFailed = $status === 'captured' && $this->postMobilePaymentToClubman(
@@ -3165,6 +3242,7 @@ class ApiController extends Controller
                     'Razorpay'
                 );
                 $apiResponse['clubman_posting_failed'] = $clubmanPostingFailed;
+                $apiResponse['payment_status'] = 'successful';
 
                 // ✅ Send Email                
                 $mailData = [
@@ -3234,6 +3312,8 @@ class ApiController extends Controller
                 return $this->response_to_json($apiStatus, $apiMessage, $apiResponse);
                 
             }
+        } catch (SignatureVerificationError $e) {
+            return response()->json(['status' => false, 'message' => 'Invalid payment signature.', 'data' => []], 422);
         } catch (\Exception $e) {
             Log::error('Razorpay Callback Error: ' . $e->getMessage());
             $apiStatus = false;

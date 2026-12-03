@@ -2685,6 +2685,28 @@ class ApiController extends Controller
                 $data['hashName'] => hash('sha512', $data['hashString'] . $gateway->salt() . ($data['postSalt'] ?? '')),
             ]])->header('Cache-Control', 'no-store');
         }
+        if ($data['hashName'] === 'get_all_offer_details' && strpos($data['hashString'], '{') === 0) {
+            abort_unless(preg_match('/^(.*)\|([^|]+)\|$/s', $data['hashString'], $parts), 422, 'Invalid offer hash format.');
+            $payload = json_decode($parts[1], true);
+            abort_unless(is_array($payload) && array_keys($payload) === ['amount'] &&
+                !Validator::make($payload, ['amount' => 'required|numeric|gt:0|max:10000000'])->fails() &&
+                strtotime($parts[2]) !== false, 422, 'Invalid offer hash payload.');
+            // This SDK format contains no key; sign only the validated offer lookup with the configured merchant salt.
+            return response()->json(['status' => true, 'data' => [
+                $data['hashName'] => hash('sha512', $data['hashString'] . $gateway->salt() . ($data['postSalt'] ?? '')),
+            ]])->header('Cache-Control', 'no-store');
+        }
+        if ($data['hashName'] === 'get_all_offer_details' && strpos($data['hashString'], '{') === 0) {
+            abort_unless(preg_match('/^(.*)\|([^|]+)\|$/s', $data['hashString'], $parts), 422, 'Invalid offer hash format.');
+            $payload = json_decode($parts[1], true);
+            abort_unless(is_array($payload) && array_keys($payload) === ['amount'] &&
+                !Validator::make($payload, ['amount' => 'required|numeric|gt:0|max:10000000'])->fails() &&
+                strtotime($parts[2]) !== false, 422, 'Invalid offer hash payload.');
+            // This SDK format contains no key; sign only the validated offer lookup with the configured merchant salt.
+            return response()->json(['status' => true, 'data' => [
+                $data['hashName'] => hash('sha512', $data['hashString'] . $gateway->salt() . ($data['postSalt'] ?? '')),
+            ]])->header('Cache-Control', 'no-store');
+        }
         abort_unless(strpos($data['hashString'], $gateway->key . '|') === 0, 422, 'Invalid merchant key.');
         $fields = explode('|', $data['hashString']);
         $sdkCommands = [

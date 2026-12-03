@@ -79,6 +79,24 @@ class MobilePaymentCredentialsTest extends TestCase
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'payment_hash', 'hashString' => 'wrong_key|'], $headers)->assertStatus(422);
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'refund', 'hashString' => 'public_payu_key|cancel_refund_transaction|anything|'], $headers)->assertStatus(422);
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'cards', 'hashString' => 'public_payu_key|get_user_cards|public_payu_key:OTHER|'], $headers)->assertStatus(422);
+        $sdkOfferString = '{"amount":2}|Thu, 03 Dec 2026 05:49:29 GMT|';
+        $offerResponse = $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'get_all_offer_details', 'hashString' => $sdkOfferString], $headers);
+        $offerResponse->assertOk()->assertExactJson(['status' => true, 'data' => [
+            'get_all_offer_details' => hash('sha512', $sdkOfferString . 'private_payu_salt'),
+        ]]);
+        $this->assertStringContainsString('no-store', $offerResponse->headers->get('Cache-Control'));
+        foreach ([
+            '{"amount":0}|Thu, 03 Dec 2026 05:49:29 GMT|',
+            '{"amount":-2}|Thu, 03 Dec 2026 05:49:29 GMT|',
+            '{"amount":10000001}|Thu, 03 Dec 2026 05:49:29 GMT|',
+            '{"amount":2,"command":"refund"}|Thu, 03 Dec 2026 05:49:29 GMT|',
+            '{"amount":2}|invalid-date|',
+            '{"amount":2}',
+        ] as $invalidOfferString) {
+            $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'get_all_offer_details', 'hashString' => $invalidOfferString], $headers)->assertStatus(422);
+        }
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'payment_hash', 'hashString' => $sdkOfferString], $headers)->assertStatus(422);
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'refund', 'hashString' => $sdkOfferString], $headers)->assertStatus(422);
         $paymentString = 'public_payu_key|owned_txn|12.34|B47CEO|Member|member@example.com|B47CEO||||||||||';
         $offerString = 'public_payu_key|get_all_offer_details|12.34|public_payu_key:B47CEO|default|default|';
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'get_all_offer_details', 'hashString' => $offerString], $headers)

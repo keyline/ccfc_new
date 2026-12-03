@@ -80,6 +80,10 @@ class MobilePaymentCredentialsTest extends TestCase
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'refund', 'hashString' => 'public_payu_key|cancel_refund_transaction|anything|'], $headers)->assertStatus(422);
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'cards', 'hashString' => 'public_payu_key|get_user_cards|public_payu_key:OTHER|'], $headers)->assertStatus(422);
         $paymentString = 'public_payu_key|owned_txn|12.34|B47CEO|Member|member@example.com|B47CEO||||||||||';
+        $offerString = 'public_payu_key|get_all_offer_details|12.34|public_payu_key:B47CEO|default|default|';
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'get_all_offer_details', 'hashString' => $offerString], $headers)
+            ->assertOk()->assertExactJson(['status' => true, 'data' => ['get_all_offer_details' => hash('sha512', $offerString . 'private_payu_salt')]]);
+        $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'payment_hash', 'hashString' => $offerString], $headers)->assertStatus(422);
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'payment_hash', 'hashString' => $paymentString, 'postSalt' => 'extra'], $headers)
             ->assertOk()->assertJsonPath('data.payment_hash', hash('sha512', $paymentString . 'private_payu_saltextra'));
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'payment_hash', 'hashString' => str_replace('12.34', '1.00', $paymentString)], $headers)->assertStatus(422);

@@ -2687,7 +2687,16 @@ class ApiController extends Controller
         }
         abort_unless(strpos($data['hashString'], $gateway->key . '|') === 0, 422, 'Invalid merchant key.');
         $fields = explode('|', $data['hashString']);
-        if ($data['hashName'] === 'payment_hash' || count($fields) > 5) {
+        $sdkCommands = [
+            'vas_for_mobile_sdk', 'payment_related_details_for_mobile_sdk', 'get_merchant_ibibo_codes',
+            'get_checkout_details', 'get_sdk_configuration', 'get_all_offer_details',
+            'eligibleBinsForEMI', 'getEmiAmountAccordingToInterest', 'check_offer_status', 'check_isDomestic',
+            'get_user_cards', 'delete_user_card', 'edit_user_card', 'save_user_card',
+            'get_payment_instrument', 'delete_payment_instrument', 'get_payment_details',
+        ];
+        $isSdkCommand = in_array($fields[1] ?? '', $sdkCommands, true);
+        // SDK command payloads may contain pipes too; their length does not identify a payment hash.
+        if ($data['hashName'] === 'payment_hash' || (!$isSdkCommand && count($fields) > 5)) {
             $attempt = PaymentDetail::where('payu_txnid', $fields[1] ?? '')
                 ->where('membership_no', $user->user_code)->where('pg_name', 'payu')->first();
             abort_unless($attempt && is_numeric($fields[2] ?? null) &&
@@ -2695,14 +2704,7 @@ class ApiController extends Controller
                 ($fields[3] ?? '') === $user->user_code && ($fields[6] ?? '') === $user->user_code,
                 422, 'Invalid payment attempt.');
         } else {
-            abort_unless(in_array($fields[1] ?? '', [
-                'vas_for_mobile_sdk', 'payment_related_details_for_mobile_sdk', 'get_merchant_ibibo_codes',
-                'get_checkout_details', 'get_sdk_configuration', 'get_all_offer_details',
-                'get_checkout_details', 'get_sdk_configuration', 'get_all_offer_details',
-                'eligibleBinsForEMI', 'getEmiAmountAccordingToInterest', 'check_offer_status', 'check_isDomestic',
-                'get_user_cards', 'delete_user_card', 'edit_user_card', 'save_user_card',
-                'get_payment_instrument', 'delete_payment_instrument', 'get_payment_details',
-            ], true), 422, 'Unsupported SDK hash command.');
+            abort_unless($isSdkCommand, 422, 'Unsupported SDK hash command.');
             if (in_array($fields[1], ['get_user_cards', 'delete_user_card', 'edit_user_card', 'save_user_card', 'get_payment_instrument', 'delete_payment_instrument', 'get_payment_details', 'payment_related_details_for_mobile_sdk'], true)) {
                 abort_unless(($fields[2] ?? '') === $gateway->key . ':' . $user->user_code ||
                     ($fields[1] === 'payment_related_details_for_mobile_sdk' && ($fields[2] ?? '') === 'default'),

@@ -2697,6 +2697,8 @@ class ApiController extends Controller
         } else {
             abort_unless(in_array($fields[1] ?? '', [
                 'vas_for_mobile_sdk', 'payment_related_details_for_mobile_sdk', 'get_merchant_ibibo_codes',
+                'get_checkout_details', 'get_sdk_configuration', 'get_all_offer_details',
+                'get_checkout_details', 'get_sdk_configuration', 'get_all_offer_details',
                 'eligibleBinsForEMI', 'getEmiAmountAccordingToInterest', 'check_offer_status', 'check_isDomestic',
                 'get_user_cards', 'delete_user_card', 'edit_user_card', 'save_user_card',
                 'get_payment_instrument', 'delete_payment_instrument', 'get_payment_details',

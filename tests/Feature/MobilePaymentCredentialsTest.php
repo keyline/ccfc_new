@@ -67,6 +67,15 @@ class MobilePaymentCredentialsTest extends TestCase
         $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'vas_for_mobile_sdk', 'hashString' => 'public_payu_key|vas_for_mobile_sdk|default|'], $headers)
             ->assertOk()->assertJsonPath('data.vas_for_mobile_sdk', hash('sha512', 'public_payu_key|vas_for_mobile_sdk|default|private_payu_salt'));
+        foreach (['get_checkout_details', 'get_sdk_configuration', 'get_all_offer_details'] as $command) {
+            $hashString = 'public_payu_key|' . $command . '|{"requestId":"checkout-test","transactionDetails":{"amount":12.34}}|';
+            $this->postJson('/api/v2/member/paymenthash', ['hashName' => $command, 'hashString' => $hashString], $headers)
+                ->assertOk()->assertExactJson(['status' => true, 'data' => [$command => hash('sha512', $hashString . 'private_payu_salt')]]);
+            $this->postJson('/api/v2/member/paymenthash', ['hashName' => $command, 'hashString' => str_replace('public_payu_key|', 'wrong_key|', $hashString)], $headers)
+                ->assertStatus(422);
+            $this->postJson('/api/v2/member/paymenthash', ['hashName' => $command, 'hashString' => 'public_payu_key|cancel_refund_transaction|anything|'], $headers)
+                ->assertStatus(422);
+        }
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'payment_hash', 'hashString' => 'wrong_key|'], $headers)->assertStatus(422);
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'refund', 'hashString' => 'public_payu_key|cancel_refund_transaction|anything|'], $headers)->assertStatus(422);
         $this->postJson('/api/v2/member/paymenthash', ['hashName' => 'cards', 'hashString' => 'public_payu_key|get_user_cards|public_payu_key:OTHER|'], $headers)->assertStatus(422);

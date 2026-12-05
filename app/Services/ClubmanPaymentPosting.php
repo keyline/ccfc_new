@@ -37,7 +37,7 @@ class ClubmanPaymentPosting
                 break;
             case 'hdfcsmartpaycallback':
                 $reference = $payment->response('orderId');
-                $gatewayName = 'HDFC SMART Pay';
+                $gatewayName = 'HDFC';
                 break;
             default:
                 throw new RuntimeException('This payment gateway does not support Clubman retry.');

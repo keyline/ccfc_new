@@ -69,6 +69,11 @@ return [
             'https://ccfcmemberdata.in/api/MemberMonthlyBalance/'
         ),
         'monthly_balance_from_date' => env('CLUBMAN_MONTHLY_BALANCE_FROM_DATE', '01-apr-2020'),
+        'payment_lookup_url' => env('CLUBMAN_PAYMENT_LOOKUP_URL', 'https://ccfcmemberdata.in/Api/MemberTransactionMonthly/POST'),
+        'payment_lookup_month_format' => env('CLUBMAN_PAYMENT_LOOKUP_MONTH_FORMAT', 'F-Y'),
+        // Confirm these fields against your Clubman transaction response.
+        'payment_lookup_reference_fields' => ['VoucherNo', 'InstrumentNo'],
+        'payment_lookup_amount_fields' => ['Amount', 'CreditAmount', 'Credit'],
         'payment_posting_url' => env(
             'CLUBMAN_PAYMENT_POSTING_URL',
             'https://ccfcmemberdata.in/api/Payment'

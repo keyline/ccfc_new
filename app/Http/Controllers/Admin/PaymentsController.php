@@ -13,10 +13,57 @@ use Symfony\Component\HttpFoundation\Response;
 use Illuminate\Support\Facades\DB;
 use App\Models\User;
 use App\Services\ClubmanPaymentPosting;
+use Illuminate\Support\Facades\Cache;
 use Tzsk\Payu\Models\PayuTransaction;
 
 class PaymentsController extends Controller
 {
+    public function recoverHdfc()
+    {
+        abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        $status = Cache::get('hdfc-recovery-status', []);
+        if (($status['state'] ?? '') === 'running' ||
+            !Cache::add('hdfc-recovery-requested', true, now()->addDay())) {
+            if (request()->expectsJson()) {
+                return response()->json(['message' => 'An HDFC check is already requested or running.']);
+            }
+            return redirect()->route('admin.payments.index')->with('hdfc_recovery_notice', 'An HDFC check is already requested or running. Refresh this page to see its result.');
+        }
+
+        $message = 'HDFC preview requested. It will start on the next scheduler run, usually within one minute. No payments will be saved until you confirm.';
+        if (request()->expectsJson()) {
+            return response()->json(['message' => $message]);
+        }
+        return redirect()->route('admin.payments.index')->with('hdfc_recovery_notice', $message);
+    }
+
+    public function hdfcRecoveryPreview()
+    {
+        abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        $preview = Cache::get('hdfc-recovery-preview');
+        return response()->json([
+            'requested' => Cache::has('hdfc-recovery-requested'),
+            'status' => Cache::get('hdfc-recovery-status', []),
+            'preview_id' => $preview['id'] ?? null,
+            'items' => array_map(function ($item) { return $item['display']; }, $preview['items'] ?? []),
+        ]);
+    }
+
+    public function confirmHdfcRecovery(Request $request, \App\Services\HdfcRecoveryReview $review, \App\Services\HdfcPaymentRecovery $recovery)
+    {
+        abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        $request->validate(['preview_id' => 'required|uuid']);
+        try {
+            $counts = $review->confirm($request->input('preview_id'), $recovery);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json(['message' => 'The confirmation failed. No payment changes were saved. Please try again.'], 500);
+        }
+        return response()->json(['message' => 'Confirmed changes saved successfully.', 'counts' => $counts]);
+    }
+
     public function retryClubman($transaction, ClubmanPaymentPosting $posting)
     {
         abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
@@ -43,14 +90,55 @@ class PaymentsController extends Controller
     {
         abort_if(Gate::denies('payment_access'), Response::HTTP_FORBIDDEN, '403 Forbidden');
 
-        $payments = PayuTransaction::join('users', 'users.id', '=', 'payu_transactions.paid_for_id')
+        $gateways = ['status' => 'PayUMoney', 'axisstatus' => 'AXIS', 'razorpaycallback' => 'Razorpay',
+            'hdfcstatus' => 'HDFC VAS', 'hdfcsmartpaycallback' => 'HDFC SMART Pay'];
+        $statuses = ['successful' => 'Successful', 'pending' => 'Pending', 'failed' => 'Failed', 'invalid' => 'Invalid'];
+        $filters = request()->validate([
+            'gateway' => ['nullable', \Illuminate\Validation\Rule::in(array_keys($gateways))],
+            'status' => ['nullable', \Illuminate\Validation\Rule::in(array_keys($statuses))],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => array_filter(['nullable', 'date_format:Y-m-d', request()->filled('date_from') ? 'after_or_equal:date_from' : null]),
+        ]);
+        if (!request()->query->has('status')) {
+            $filters['status'] = 'successful';
+        }
+
+        $query = PayuTransaction::join('users', 'users.id', '=', 'payu_transactions.paid_for_id')
             ->where('payu_transactions.paid_for_type', (new User())->getMorphClass())
             ->whereNull('users.deleted_at')
-            ->select('payu_transactions.*', 'users.name as member_name', 'users.user_code as member_code')
+            ->select('payu_transactions.*', 'users.name as member_name', 'users.user_code as member_code');
+        if (!empty($filters['gateway'])) {
+            // Match the same callback suffix used to label gateways in the payment table.
+            $query->where('payu_transactions.destination', 'like', '%/' . $filters['gateway']);
+        }
+        if (!empty($filters['status'])) {
+            $query->where('payu_transactions.status', $filters['status']);
+        }
+        // Match the displayed Payment Datetime, including recovered payment dates.
+        if (!empty($filters['date_from'])) {
+            $query->whereRaw('COALESCE(payu_transactions.paid_at, payu_transactions.updated_at) >= ?', [$filters['date_from'] . ' 00:00:00']);
+        }
+        if (!empty($filters['date_to'])) {
+            $query->whereRaw('COALESCE(payu_transactions.paid_at, payu_transactions.updated_at) < ?',
+                [\Carbon\Carbon::createFromFormat('Y-m-d', $filters['date_to'])->addDay()->format('Y-m-d') . ' 00:00:00']);
+        }
+        $payments = $query
             ->orderByDesc('payu_transactions.id')
-            ->paginate(25);
+            ->paginate(25)->appends(array_merge(
+                array_filter($filters, function ($value) { return $value !== null && $value !== ''; }),
+                ['status' => $filters['status'] ?? '']
+            ));
+        if ($payments->currentPage() > $payments->lastPage()) {
+            return redirect()->route('admin.payments.index', array_merge(
+                array_filter($filters, function ($value) { return $value !== null && $value !== ''; }),
+                ['status' => $filters['status'] ?? '']
+            ));
+        }
 
-        return view('admin.payments.index', compact('payments'));
+        $hdfcRecoveryStatus = Cache::get('hdfc-recovery-status', []);
+        $hdfcRecoveryRequested = Cache::has('hdfc-recovery-requested');
+
+        return view('admin.payments.index', compact('payments', 'hdfcRecoveryStatus', 'hdfcRecoveryRequested', 'gateways', 'statuses', 'filters'));
     }
 
     public function create()

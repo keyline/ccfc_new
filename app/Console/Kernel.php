@@ -30,6 +30,11 @@ class Kernel extends ConsoleKernel
         // Define the scheduled command to run at 4 am IST (10:30 pm UTC)
         $schedule->command('update:users')->dailyAt('22:30');
         $schedule->command('payment-tokens:cleanup')->daily();
+        // Automatic daily HDFC checks are paused; admin-requested previews remain enabled below.
+        // $schedule->command('payments:recover-hdfc --preview')->dailyAt('02:00')->timezone('Asia/Kolkata')->withoutOverlapping(1440);
+        $schedule->command('payments:recover-hdfc --preview')->everyMinute()
+            ->when(function () { return \Illuminate\Support\Facades\Cache::has('hdfc-recovery-requested'); })
+            ->withoutOverlapping(1440);
         //$schedule->command('update:users')->dailyAt('7:00');
 
 

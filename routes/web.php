@@ -497,6 +497,9 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Admin', 'mi
     Route::resource('members', 'MembersController');
 
     // Payments
+    Route::post('payments/recover-hdfc', 'PaymentsController@recoverHdfc')->name('payments.recoverHdfc')->middleware('throttle:5,1');
+    Route::get('payments/hdfc-preview', 'PaymentsController@hdfcRecoveryPreview')->name('payments.hdfcPreview');
+    Route::post('payments/hdfc-confirm', 'PaymentsController@confirmHdfcRecovery')->name('payments.hdfcConfirm')->middleware('throttle:5,1');
     Route::post('payments/{transaction}/retry-clubman', 'PaymentsController@retryClubman')->name('payments.retryClubman');
     Route::delete('payments/destroy', 'PaymentsController@massDestroy')->name('payments.massDestroy');
     Route::resource('payments', 'PaymentsController');

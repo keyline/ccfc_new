@@ -2,13 +2,13 @@
 
 Admin Payment details includes **Check Razorpay Payments Now** and **View latest check**, available with `payment_edit` permission. The existing every-minute Laravel scheduler prepares a preview on the next tick. Review the proposed changes, then choose **Confirm and save changes**. Closing the popup saves no payment changes.
 
-The check uses the existing `services.razorpay.key` and `secret` credentials. It scans incomplete Razorpay application records from the last 30 days, supporting website order IDs and mobile payment IDs. AXIS uses separate credentials and is excluded. Synthetic mobile failure references require a real order/payment reference in the stored response or a report; recovery never guesses by amount or member alone.
+The check uses the existing `services.razorpay.key` and `secret` credentials. It fetches all Razorpay payments from the last 30 days using fixed from/to timestamps and pages of 100, processes captured payment IDs, and also scans incomplete application records. Both website order IDs and mobile payment IDs are supported. Missing local records can now be discovered without CSV files. AXIS uses separate credentials and is excluded. Synthetic mobile failure references require a real order/payment reference in the stored response or a report; recovery never guesses by amount or member alone.
 
 Only one captured, unrefunded INR payment matching its authenticated order amount qualifies. Member metadata and any stored/reported expected amount are validated. Existing successful records are ignored; conflicting/deleted/duplicate references require manual review. Amounts remain stored in paise and display in rupees. Clubman lookup uses the Razorpay payment ID and is informational. Recovery does not post to Clubman, change Clubman status, send emails or credit dues.
 
 Razorpay's `created_at` is the **payment creation timestamp**, not capture completion time. This is used for `paid_at` when no report is provided; the popup explains this. A report's payment completion timestamp overrides it. Existing creation timestamps remain unchanged; newly recovered records use this payment date.
 
-Entirely missing records require a CSV placed in `storage/app/razorpay-recovery`, using a known Razorpay order or payment ID:
+Optional reports can supply references outside the default scan or completion timestamps. Place a CSV in `storage/app/razorpay-recovery`, using a known Razorpay order or payment ID:
 
 ```csv
 order_id,amount,member_code,paid_at
@@ -29,3 +29,5 @@ No command saves payments directly. Preview cache expires after 30 minutes and c
 Optional settings: `RAZORPAY_RECOVERY_LOOKBACK_DAYS`, `RAZORPAY_RECOVERY_REPORT_DIRECTORY`, `RAZORPAY_RECOVERY_REPORT_TIMEZONE` (default `Asia/Kolkata`). Clear/rebuild the production config and route caches after deployment using the existing deployment process. The `paid_at` migration from HDFC recovery must already be applied.
 
 API reference: https://github.com/razorpay/razorpay-php/blob/master/documents/payment.md
+
+The popup reports the captured payment count and individual failed references with reasons (up to 100). Missing/ambiguous member notes, unsupported payments without orders, conflicts and API errors are visible for manual review rather than silently treated as no missing payments. Discovery uses the configured Razorpay account and mode; it cannot see another account's payments.

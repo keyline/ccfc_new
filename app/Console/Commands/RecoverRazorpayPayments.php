@@ -25,6 +25,8 @@ class RecoverRazorpayPayments extends Command
         $counts = ['inserted' => 0, 'updated' => 0, 'ignored' => 0, 'not-successful' => 0];
         $items = [];
         $seen = [];
+        $issues = [];
+        $discovered = 0;
         // Recovery writes are available only through the confirmed admin preview.
         $previewMode = !$this->option('dry-run');
         $publishStatus = !$this->option('dry-run');
@@ -35,7 +37,7 @@ class RecoverRazorpayPayments extends Command
             }
             Cache::put('razorpay-recovery-status', ['state' => 'running', 'started_at' => now()->toIso8601String()], now()->addDay());
         }
-        $process = function ($id, $report = []) use ($recovery, &$errors, &$counts, &$items, &$seen, $previewMode) {
+        $process = function ($id, $report = []) use ($recovery, &$errors, &$counts, &$items, &$seen, &$issues, $previewMode) {
             if (isset($seen[$id])) {
                 return;
             }
@@ -43,12 +45,14 @@ class RecoverRazorpayPayments extends Command
                 $result = $recovery->recover($id, $report, true);
                 $seen[$id] = true;
                 if ($previewMode && $recovery->preview()) {
-                    $items[] = $recovery->preview();
+                    $item = $recovery->preview();
+                    $items[$item['display']['order_id']] = $item;
                 }
                 $counts[$result] = ($counts[$result] ?? 0) + 1;
                 $this->line($id . ': ' . $result);
             } catch (\Throwable $e) {
                 $errors++;
+                if (count($issues) < 100) $issues[] = ['reference' => (string) $id, 'message' => $e->getMessage()];
                 $this->error($id . ': ' . $e->getMessage());
                 Log::error('Razorpay daily recovery failed', ['order_id' => $id, 'error' => $e->getMessage()]);
             }
@@ -65,6 +69,17 @@ class RecoverRazorpayPayments extends Command
                     }
                 }
                 $days = max(1, (int) ($this->option('days') ?: config('razorpay_recovery.lookback_days', 30)));
+                try {
+                    foreach ($recovery->capturedPaymentIds($days) as $paymentId) {
+                        $discovered++;
+                        $process($paymentId);
+                    }
+                } catch (\Throwable $e) {
+                    $errors++;
+                    $issues[] = ['reference' => 'Razorpay discovery', 'message' => $e->getMessage()];
+                    $this->error('Razorpay discovery failed: ' . $e->getMessage());
+                    Log::error('Razorpay discovery failed', ['error' => $e->getMessage()]);
+                }
                 DB::table('payu_transactions')->whereIn('gateway', ['Razor Pay', 'Razorpay'])->whereNull('deleted_at')
                     ->whereIn('status', ['pending', 'failed', 'invalid'])->where('created_at', '>=', now()->subDays($days))
                     ->orderBy('id')->chunkById(100, function ($rows) use ($process) {
@@ -75,14 +90,16 @@ class RecoverRazorpayPayments extends Command
             }
         } catch (\Throwable $e) {
             $errors++;
+            $issues[] = ['reference' => 'Recovery scan', 'message' => $e->getMessage()];
             $this->error($e->getMessage());
         } finally {
             if ($publishStatus) {
                 if ($previewMode) {
-                    Cache::put('razorpay-recovery-preview', ['id' => (string) \Illuminate\Support\Str::uuid(), 'items' => $items], now()->addMinutes(30));
+                    Cache::put('razorpay-recovery-preview', ['id' => (string) \Illuminate\Support\Str::uuid(), 'items' => array_values($items)], now()->addMinutes(30));
                 }
                 Cache::put('razorpay-recovery-status', ['state' => $previewMode ? 'awaiting-confirmation' : ($errors ? 'completed-with-errors' : 'completed'),
-                    'finished_at' => now()->toIso8601String(), 'counts' => $counts, 'errors' => $errors], now()->addDays(7));
+                    'finished_at' => now()->toIso8601String(), 'counts' => $counts, 'errors' => $errors,
+                    'discovered' => $discovered, 'issues' => array_slice($issues, 0, 100)], now()->addDays(7));
             }
             $lock->release();
         }

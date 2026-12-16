@@ -136,7 +136,7 @@
                     <span class="payment-recovery-icon"><i class="fas fa-credit-card" aria-hidden="true"></i></span>
                     <div><h3 id="razorpay-recovery-heading">Razorpay</h3><p>Gateway verification</p></div>
                 </div>
-                <p class="payment-recovery-description">Check Razorpay payments and review proposed additions or updates before saving.</p>
+                <p class="payment-recovery-description">Compare captured payments from the last 30 days with application records, then review missing payments.</p>
                 <form class="payment-recovery-actions" id="razorpay-check-form" method="POST" action="{{ route('admin.payments.recoverRazorpay') }}">
                     @csrf
                     <button type="submit" class="btn btn-primary"><i class="fas fa-sync-alt" aria-hidden="true"></i> Check Razorpay Payments Now</button>
@@ -144,7 +144,7 @@
                 </form>
             </article>
         </div>
-        <p class="payment-recovery-footnote"><i class="fas fa-info-circle" aria-hidden="true"></i><span>Changes are saved only after you confirm the preview. Completely missing payments require a report with gateway order or payment references.</span></p>
+        <p class="payment-recovery-footnote"><i class="fas fa-info-circle" aria-hidden="true"></i><span>Changes are saved only after you confirm the preview. HDFC missing payments require report references. Razorpay checks captured gateway payments automatically.</span></p>
     </section>
     <dialog id="hdfc-review-dialog" aria-labelledby="hdfc-review-title" aria-describedby="hdfc-review-message">
         <div class="hdfc-review-header">
@@ -569,7 +569,19 @@
                 message.textContent = result.items.length
                     ? adds + ' new payment(s), ' + (result.items.length - adds) + ' payment(s) to update. Review and confirm below. This preview expires after 30 minutes.'
                     : 'No new or updated successful payments were found. Nothing will be saved.';
-                if (result.status.errors) message.textContent += ' ' + result.status.errors + ' check(s) failed; those payments are excluded. Check the server log.';
+                message.textContent += ' Captured payments returned by Razorpay: ' + (result.status.discovered ?? 0) + '.';
+                if (result.status.errors) {
+                    if (!result.items.length) message.textContent = 'No payments are ready to save. Some checks could not be completed.';
+                    message.textContent += ' ' + result.status.errors + ' check(s) need attention:';
+                    const issues = document.createElement('ul');
+                    issues.className = 'mt-2 mb-0';
+                    (result.status.issues || []).forEach(function (issue) {
+                        const li = document.createElement('li');
+                        li.textContent = issue.reference + ': ' + issue.message;
+                        issues.appendChild(li);
+                    });
+                    message.appendChild(issues);
+                }
                 confirmButton.disabled = result.items.length === 0;
             } catch (error) {
                 message.textContent = error.message;

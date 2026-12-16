@@ -24,6 +24,30 @@ class RazorpayPaymentRecovery
         return $this->preview;
     }
 
+    public function capturedPaymentIds(int $days): \Generator
+    {
+        $api = $this->api();
+        // Keep the end fixed while paging so new payments do not shift this scan.
+        $to = now()->timestamp;
+        $from = now()->subDays(max(1, $days))->timestamp;
+        $seen = [];
+        for ($skip = 0; ; $skip += 100) {
+            $page = $api->payment->all(['from' => $from, 'to' => $to, 'count' => 100, 'skip' => $skip])->toArray();
+            if (!isset($page['items']) || !is_array($page['items']) || count($page['items']) > 100) {
+                throw new RuntimeException('Invalid Razorpay payment listing; discovery is incomplete.');
+            }
+            foreach ($page['items'] as $payment) {
+                $id = $payment['id'] ?? null;
+                if (!is_string($id) || strpos($id, 'pay_') !== 0 || isset($seen[$id])) {
+                    throw new RuntimeException('Invalid or repeated Razorpay listing reference; discovery is incomplete.');
+                }
+                $seen[$id] = true;
+                if (($payment['status'] ?? '') === 'captured') yield $id;
+            }
+            if (count($page['items']) < 100) return;
+        }
+    }
+
     public function recover(string $orderId, array $report = [], bool $dryRun = false): string
     {
         $this->preview = null;

@@ -12,6 +12,7 @@ class RazorpayPaymentRecoveryTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        \Illuminate\Support\Facades\Log::shouldReceive('error')->zeroOrMoreTimes();
         $db = new Manager();
         $db->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
         DB::swap($db->getDatabaseManager());
@@ -21,7 +22,7 @@ class RazorpayPaymentRecoveryTest extends TestCase
         config(['razorpay_recovery.report_timezone' => 'Asia/Kolkata']);
     }
 
-    private function gatewayService(array $paymentOverrides = []): RazorpayPaymentRecovery
+    private function gatewayService(array $paymentOverrides = [], ?array $pages = null): RazorpayPaymentRecovery
     {
         $payment = array_merge(['id' => 'pay_recovery', 'order_id' => 'order_recovery',
             'amount' => 118676, 'currency' => 'INR', 'status' => 'captured', 'captured' => true,
@@ -38,6 +39,14 @@ class RazorpayPaymentRecoveryTest extends TestCase
         $gatewayPayment->shouldReceive('toArray')->andReturn($payment);
         $payments = \Mockery::mock();
         $payments->shouldReceive('fetch')->with('pay_recovery')->andReturn($gatewayPayment);
+        $pages = $pages ?? [['items' => [$payment]]];
+        $payments->shouldReceive('all')->andReturnUsing(function ($options) use ($pages) {
+            $this->assertSame(100, $options['count']);
+            $this->assertGreaterThan($options['from'], $options['to']);
+            $result = \Mockery::mock();
+            $result->shouldReceive('toArray')->andReturn($pages[(int) ($options['skip'] / 100)] ?? ['items' => []]);
+            return $result;
+        });
         $api = new class($orders, $payments) extends \Razorpay\Api\Api {
             public $order;
             public $payment;
@@ -109,6 +118,52 @@ class RazorpayPaymentRecoveryTest extends TestCase
         $preview = \Illuminate\Support\Facades\Cache::get('razorpay-recovery-preview');
         $this->assertCount(1, $preview['items']);
         $this->assertSame(0, DB::table('payu_transactions')->count());
+    }
+
+    public function test_button_scan_discovers_an_entirely_missing_payment_without_a_report(): void
+    {
+        config(['cache.default' => 'array', 'razorpay_recovery.report_directory' => storage_path('app/testing-no-reports')]);
+        $this->app->instance(RazorpayPaymentRecovery::class, $this->gatewayService());
+        $this->artisan('payments:recover-razorpay', ['--preview' => true])->assertExitCode(0);
+        $preview = \Illuminate\Support\Facades\Cache::get('razorpay-recovery-preview');
+        $this->assertCount(1, $preview['items']);
+        $this->assertSame('Add', $preview['items'][0]['display']['action']);
+        $this->assertSame(1, \Illuminate\Support\Facades\Cache::get('razorpay-recovery-status')['discovered']);
+        $this->assertSame(0, DB::table('payu_transactions')->count());
+    }
+
+    public function test_discovery_pages_beyond_100_and_filters_non_captured_payments(): void
+    {
+        $first = [];
+        for ($i = 0; $i < 100; $i++) {
+            $first[] = ['id' => 'pay_' . $i, 'status' => $i === 0 ? 'failed' : 'captured'];
+        }
+        $service = $this->gatewayService([], [['items' => $first], ['items' => [['id' => 'pay_last', 'status' => 'captured']]]]);
+        $ids = iterator_to_array($service->capturedPaymentIds(30), false);
+        $this->assertCount(100, $ids);
+        $this->assertSame('pay_last', end($ids));
+        $this->assertNotContains('pay_0', $ids);
+    }
+
+    public function test_incomplete_discovery_is_reported_in_the_preview_status(): void
+    {
+        config(['cache.default' => 'array', 'razorpay_recovery.report_directory' => storage_path('app/testing-no-reports')]);
+        $this->app->instance(RazorpayPaymentRecovery::class, $this->gatewayService([], [[]]));
+        $this->artisan('payments:recover-razorpay', ['--preview' => true])->assertExitCode(1);
+        $status = \Illuminate\Support\Facades\Cache::get('razorpay-recovery-status');
+        $this->assertSame(1, $status['errors'], json_encode($status));
+        $this->assertSame('Razorpay discovery', $status['issues'][0]['reference']);
+        $this->assertStringContainsString('incomplete', $status['issues'][0]['message']);
+    }
+
+    public function test_an_unrecoverable_captured_payment_has_a_visible_reference_and_reason(): void
+    {
+        config(['cache.default' => 'array', 'razorpay_recovery.report_directory' => storage_path('app/testing-no-reports')]);
+        $this->app->instance(RazorpayPaymentRecovery::class, $this->gatewayService(['amount_refunded' => 100]));
+        $this->artisan('payments:recover-razorpay', ['--preview' => true])->assertExitCode(1);
+        $status = \Illuminate\Support\Facades\Cache::get('razorpay-recovery-status');
+        $this->assertSame('pay_recovery', $status['issues'][0]['reference']);
+        $this->assertStringContainsString('mismatch', $status['issues'][0]['message']);
     }
 
     public function test_button_requires_payment_edit_permission(): void

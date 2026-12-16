@@ -21,7 +21,7 @@ class ClubmanPaymentStatusTest extends TestCase
         $service = \Mockery::mock(ClubmanPaymentPosting::class)->makePartial();
         $service->shouldReceive('post')->once()->with(
             'M1', '12345678901', 1600.0, '12345678901', 'Retry payment against outstanding', 'PayU'
-        )->andReturn(['Status' => 'success']);
+        )->andReturn(['Status' => 'success', 'UniqueRefId' => 'HDF/000006/26-27']);
 
         $service->retry($payment, 'M1');
 
@@ -41,7 +41,7 @@ class ClubmanPaymentStatusTest extends TestCase
         $service = \Mockery::mock(ClubmanPaymentPosting::class)->makePartial();
         $service->shouldReceive('post')->once()->with(
             'M1', 'hdfc_1', 123.45, 'hdfc_1', 'Retry payment against outstanding', 'HDFC VAS'
-        )->andReturn(['Status' => 'success']);
+        )->andReturn(['Status' => 'success', 'UniqueRefId' => 'HDF/000006/26-27']);
 
         $service->retry($payment, 'M1');
 
@@ -71,7 +71,7 @@ class ClubmanPaymentStatusTest extends TestCase
             public function post(string $memberCode, string $voucherNo, float $amount, string $instrumentNo, string $description = 'Online payment against outstanding', string $paymentGateway = ''): array
             {
                 $this->arguments = [$memberCode, $voucherNo, $amount, $instrumentNo, $paymentGateway];
-                return ['Status' => 'success'];
+                return ['Status' => 'success', 'UniqueRefId' => 'HDF/000006/26-27'];
             }
         };
         $service->retry($payment, 'M1');
@@ -105,7 +105,7 @@ class ClubmanPaymentStatusTest extends TestCase
             public function post(string $memberCode, string $voucherNo, float $amount, string $instrumentNo, string $description = 'Online payment against outstanding', string $paymentGateway = ''): array
             {
                 $this->arguments = [$memberCode, $voucherNo, $amount, $instrumentNo, $paymentGateway];
-                return ['Status' => 'success'];
+                return ['Status' => 'success', 'UniqueRefId' => 'HDF/000006/26-27'];
             }
         };
         $service->retry($payment, 'M1');
@@ -135,7 +135,7 @@ class ClubmanPaymentStatusTest extends TestCase
         $database = new Manager();
         $database->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
         DB::swap($database->getDatabaseManager());
-        DB::statement('CREATE TABLE payu_transactions (transaction_id TEXT, status TEXT, clubman_status TEXT, clubman_checked_at TEXT)');
+        DB::statement('CREATE TABLE payu_transactions (transaction_id TEXT, status TEXT, clubman_status TEXT, clubman_checked_at TEXT, clubman_unique_ref_id TEXT)');
         foreach (['order_1', 'order_2'] as $order) {
             DB::table('payu_transactions')->insert(['transaction_id' => $order, 'status' => 'successful']);
         }
@@ -172,6 +172,38 @@ class ClubmanPaymentStatusTest extends TestCase
         $this->assertSame('successful', $row->status);
     }
 
+    /** @dataProvider referenceResponses */
+    public function test_success_requires_a_nonblank_reference(array $response, bool $success): void
+    {
+        $service = \Mockery::mock(ClubmanPaymentPosting::class)->makePartial();
+        $service->shouldReceive('post')->once()->andReturn($response);
+        try {
+            $service->postAndRecord('order_1', 'M1', 'payment_1', 10, 'payment_1');
+            $this->assertTrue($success);
+        } catch (RuntimeException $exception) {
+            $this->assertFalse($success, $exception->getMessage());
+        } finally {
+            \Mockery::close();
+        }
+        $row = DB::table('payu_transactions')->where('transaction_id', 'order_1')->first();
+        $this->assertSame($success ? 'success' : 'failure', $row->clubman_status);
+        $this->assertSame($success ? 'REF/1' : null, $row->clubman_unique_ref_id);
+        $this->assertNotNull($row->clubman_checked_at);
+    }
+
+    public function referenceResponses(): array
+    {
+        return [
+            'reference overrides status' => [['Status' => 'failure', 'UniqueRefId' => ' REF/1 '], true],
+            'missing status' => [['UniqueRefId' => 'REF/1'], true],
+            'missing reference' => [['Status' => 'success'], false],
+            'null' => [['UniqueRefId' => null], false],
+            'empty' => [['UniqueRefId' => ''], false],
+            'whitespace' => [['UniqueRefId' => '   '], false],
+            'invalid type' => [['UniqueRefId' => []], false],
+        ];
+    }
+
     private function service(bool $fail): ClubmanPaymentPosting
     {
         return new class($fail) extends ClubmanPaymentPosting {
@@ -184,7 +216,7 @@ class ClubmanPaymentStatusTest extends TestCase
                 if ($this->fail) {
                     throw new RuntimeException('Clubman rejected posting');
                 }
-                return ['Status' => 'success'];
+                return ['Status' => 'success', 'UniqueRefId' => 'HDF/000006/26-27'];
             }
         };
     }

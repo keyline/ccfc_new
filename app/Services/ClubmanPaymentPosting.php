@@ -65,20 +65,22 @@ class ClubmanPaymentPosting
     ): array {
         try {
             $result = $this->post($memberCode, $voucherNo, $amount, $instrumentNo, $description, $paymentGateway);
+            $reference = $this->uniqueReference($result);
         } catch (Throwable $exception) {
             $this->recordResult($transactionId, 'failure');
             throw $exception;
         }
 
-        $this->recordResult($transactionId, 'success');
+        $this->recordResult($transactionId, 'success', $reference);
 
         return $result;
     }
 
-    private function recordResult(string $transactionId, string $status): void
+    private function recordResult(string $transactionId, string $status, ?string $reference = null): void
     {
         DB::table('payu_transactions')->where('transaction_id', $transactionId)->update([
             'clubman_status' => $status,
+            'clubman_unique_ref_id' => $reference,
             'clubman_checked_at' => Carbon::now('Asia/Kolkata'),
         ]);
     }
@@ -148,15 +150,19 @@ class ClubmanPaymentPosting
             throw new RuntimeException('Clubman returned an invalid payment posting response.');
         }
 
-        $status = strtolower(trim((string) ($result['Status'] ?? '')));
-
-        if ($status !== 'success') {
-            $message = trim((string) ($result['StatusMessage'] ?? ''));
-
-            throw new RuntimeException($message ?: 'Clubman rejected the payment posting.');
-        }
+        $this->uniqueReference($result);
 
         return $result;
+    }
+
+    private function uniqueReference(array $result): string
+    {
+        $reference = $result['UniqueRefId'] ?? null;
+        if ((! is_string($reference) && ! is_numeric($reference)) || trim((string) $reference) === '') {
+            throw new RuntimeException('Clubman did not return a nonblank UniqueRefId.');
+        }
+
+        return trim((string) $reference);
     }
 
     private function apiToken(): string

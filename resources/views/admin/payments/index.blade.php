@@ -157,7 +157,7 @@
                         <th>Payment Datetime</th>
                         <th>Source</th>
                         <th>Clubman Status</th>
-                        <th class="notexport">Status Update</th>
+                        <th>Clubman Reference ID</th>
                         <th class="notexport">
                             &nbsp;
                         </th>
@@ -225,8 +225,7 @@
                                 @endcan
                             </td>
                             <td>
-                                <span style="display:none">{{ $payment->response('status') ?? '' }}</span>
-                                <input type="checkbox" disabled="disabled" {{ $payment->status ? 'checked' : '' }}>
+                                {{ $payment->clubman_unique_ref_id ?: '-' }}
                             </td>
                             <td></td>
 

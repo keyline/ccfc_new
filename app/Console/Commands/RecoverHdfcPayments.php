@@ -11,11 +11,23 @@ use RuntimeException;
 
 class RecoverHdfcPayments extends Command
 {
-    protected $signature = 'payments:recover-hdfc {--days= : Local lookback window} {--report= : CSV file} {--order= : Merchant order ID} {--dry-run : Verify without writes} {--preview : Prepare admin review without saving payments}';
+    protected $signature = 'payments:recover-hdfc {--days= : Local lookback window} {--from= : Start date YYYY-MM-DD (IST)} {--to= : End date YYYY-MM-DD (IST)} {--report= : CSV file} {--order= : Merchant order ID} {--dry-run : Verify without writes} {--preview : Prepare admin review without saving payments}';
     protected $description = 'Recover verified HDFC Smart Pay successes, preserving the payment date';
 
     public function handle(HdfcPaymentRecovery $recovery)
     {
+        $requested = $this->option('dry-run') ? [] : Cache::get('hdfc-recovery-requested', []);
+        $input = ($this->option('from') || $this->option('to'))
+            ? ['date_from' => $this->option('from'), 'date_to' => $this->option('to')]
+            : (is_array($requested) ? $requested : []);
+        $days = max(1, (int) ($this->option('days') ?: config('hdfc_recovery.lookback_days', 30)));
+        try {
+            $range = \App\Services\PaymentRecoveryDateRange::resolve($input, $days);
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->error(implode(' ', $exception->validator->errors()->all()));
+            return 1;
+        }
+        [$rangeFrom, $rangeTo] = \App\Services\PaymentRecoveryDateRange::bounds($range);
         $lock = Cache::lock('hdfc-daily-payment-recovery', 86400);
         if (!$lock->get()) {
             $this->warn('HDFC recovery is already running.');
@@ -35,13 +47,17 @@ class RecoverHdfcPayments extends Command
             }
             Cache::put('hdfc-recovery-status', ['state' => 'running', 'started_at' => now()->toIso8601String()], now()->addDay());
         }
-        $process = function ($id, $report = []) use ($recovery, &$errors, &$counts, &$items, &$seen, $previewMode) {
+        $process = function ($id, $report = []) use ($recovery, &$errors, &$counts, &$items, &$seen, $rangeFrom, $rangeTo, $input, $previewMode) {
             if (isset($seen[$id])) {
                 return;
             }
             try {
                 $result = $recovery->recover($id, $report, true);
                 $seen[$id] = true;
+                if ($input && $recovery->preview()) {
+                    $paidAt = \Carbon\Carbon::parse($recovery->preview()['display']['paid_at'], 'Asia/Kolkata');
+                    if (!$paidAt->betweenIncluded($rangeFrom, $rangeTo)) return;
+                }
                 if ($previewMode && $recovery->preview()) {
                     $items[] = $recovery->preview();
                 }
@@ -66,7 +82,7 @@ class RecoverHdfcPayments extends Command
                 }
                 $days = max(1, (int) ($this->option('days') ?: config('hdfc_recovery.lookback_days', 30)));
                 DB::table('payu_transactions')->where('gateway', 'HDFC SMART Pay')->whereNull('deleted_at')
-                    ->whereIn('status', ['pending', 'failed', 'invalid'])->where('created_at', '>=', now()->subDays($days))
+                    ->whereIn('status', ['pending', 'failed', 'invalid'])->whereBetween('created_at', [$rangeFrom->format('Y-m-d H:i:s'), $rangeTo->format('Y-m-d H:i:s')])
                     ->orderBy('id')->chunkById(100, function ($rows) use ($process) {
                         foreach ($rows as $row) {
                             $process($row->transaction_id);

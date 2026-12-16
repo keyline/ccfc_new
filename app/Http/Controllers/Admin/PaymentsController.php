@@ -21,9 +21,10 @@ class PaymentsController extends Controller
     public function recoverHdfc()
     {
         abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        $range = \App\Services\PaymentRecoveryDateRange::resolve(request()->only('date_from', 'date_to'));
         $status = Cache::get('hdfc-recovery-status', []);
         if (($status['state'] ?? '') === 'running' ||
-            !Cache::add('hdfc-recovery-requested', true, now()->addDay())) {
+            !Cache::add('hdfc-recovery-requested', $range, now()->addDay())) {
             if (request()->expectsJson()) {
                 return response()->json(['message' => 'An HDFC check is already requested or running.']);
             }
@@ -67,9 +68,10 @@ class PaymentsController extends Controller
     public function recoverRazorpay()
     {
         abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        $range = \App\Services\PaymentRecoveryDateRange::resolve(request()->only('date_from', 'date_to'));
         $status = Cache::get('razorpay-recovery-status', []);
         if (($status['state'] ?? '') === 'running' ||
-            !Cache::add('razorpay-recovery-requested', true, now()->addDay())) {
+            !Cache::add('razorpay-recovery-requested', $range, now()->addDay())) {
             if (request()->expectsJson()) {
                 return response()->json(['message' => 'An Razorpay check is already requested or running.']);
             }

@@ -160,6 +160,38 @@ class RazorpayPaymentRecoveryTest extends TestCase
         $this->assertSame(0, DB::table('payu_transactions')->count());
     }
 
+    public function test_scheduled_check_uses_the_requested_date_range(): void
+    {
+        config(['cache.default' => 'array', 'razorpay_recovery.report_directory' => storage_path('app/testing-no-reports')]);
+        $range = ['date_from' => '2026-01-01', 'date_to' => '2026-01-31'];
+        \Illuminate\Support\Facades\Cache::put('razorpay-recovery-requested', $range, 60);
+        $service = $this->gatewayService();
+        $service->shouldReceive('capturedPaymentIds')->with(30, $range)->once()->andReturnUsing(function () { yield 'pay_recovery'; });
+        $this->app->instance(RazorpayPaymentRecovery::class, $service);
+        $this->artisan('payments:recover-razorpay', ['--preview' => true])->assertExitCode(0);
+        $this->assertCount(1, \Illuminate\Support\Facades\Cache::get('razorpay-recovery-preview')['items']);
+        $this->assertFalse(\Illuminate\Support\Facades\Cache::has('razorpay-recovery-requested'));
+    }
+
+    public function test_custom_dates_are_sent_to_razorpay_as_ist_timestamp_bounds(): void
+    {
+        $payments = \Mockery::mock();
+        $page = \Mockery::mock();
+        $page->shouldReceive('toArray')->andReturn(['items' => []]);
+        $payments->shouldReceive('all')->once()->with([
+            'from' => \Carbon\Carbon::parse('2026-01-10 00:00:00', 'Asia/Kolkata')->timestamp,
+            'to' => \Carbon\Carbon::parse('2026-01-10 23:59:59', 'Asia/Kolkata')->timestamp,
+            'count' => 100, 'skip' => 0,
+        ])->andReturn($page);
+        $api = new class($payments) extends \Razorpay\Api\Api {
+            public $payment;
+            public function __construct($payments) { $this->payment = $payments; }
+        };
+        $service = \Mockery::mock(RazorpayPaymentRecovery::class)->makePartial()->shouldAllowMockingProtectedMethods();
+        $service->shouldReceive('api')->andReturn($api);
+        $this->assertSame([], iterator_to_array($service->capturedPaymentIds(30, ['date_from' => '2026-01-10', 'date_to' => '2026-01-10'])));
+    }
+
     public function test_discovery_pages_beyond_100_and_filters_non_captured_payments(): void
     {
         $first = [];

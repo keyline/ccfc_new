@@ -37,6 +37,8 @@ CLUBMAN_PAYMENT_LOOKUP_MONTH_FORMAT=F-Y
 
 ## Deployment steps
 
+Both reconciliation cards include Today, Last 30 days and Custom date controls, using inclusive IST calendar dates. HDFC scans incomplete local records created during the selected period and excludes verified preview payment dates outside that period. Completely missing HDFC records still need report references. The selected dates are passed to the scheduler; View latest check reopens the existing preview. CLI checks can specify both `--from=2026-12-01 --to=2026-12-16`.
+
 The admin **Payment details** page includes **Check HDFC Payments Now** for users with `payment_edit` permission. Clicking it opens a popup and requests a preview on the next scheduler tick (usually within one minute). The popup polls for completion and shows each proposed Add/Update, member, merchant order ID, current status/amount, HDFC amount, original payment date and proposed Successful status. **View latest check** reopens an existing preview without requesting another check.
 
 Click **Confirm and save changes** to apply the displayed records. Closing the popup writes no payments. Server-cached previews expire after 30 minutes and cannot be applied twice. Confirmation uses only server-held order data, checks for changes in the local record, fetches fresh HDFC status and rejects changed payment details. All displayed changes are applied in one database transaction; a validation failure rolls them all back. A payment already completed by a callback is skipped. Daily checks also prepare previews and never automatically insert/update payment records. A new check replaces the previous preview.

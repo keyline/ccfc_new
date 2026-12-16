@@ -24,12 +24,14 @@ class RazorpayPaymentRecovery
         return $this->preview;
     }
 
-    public function capturedPaymentIds(int $days): \Generator
+    public function capturedPaymentIds(int $days, array $range = []): \Generator
     {
         $api = $this->api();
         // Keep the end fixed while paging so new payments do not shift this scan.
-        $to = now()->timestamp;
-        $from = now()->subDays(max(1, $days))->timestamp;
+        $range = PaymentRecoveryDateRange::resolve($range, $days);
+        [$start, $end] = PaymentRecoveryDateRange::bounds($range);
+        $to = min(now()->timestamp, $end->timestamp);
+        $from = $start->timestamp;
         $seen = [];
         for ($skip = 0; ; $skip += 100) {
             $page = $api->payment->all(['from' => $from, 'to' => $to, 'count' => 100, 'skip' => $skip])->toArray();

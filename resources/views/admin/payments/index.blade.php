@@ -102,6 +102,7 @@
                 <select id="payment-gateway-filter" name="gateway" class="form-control">
                     <option value="">All gateways</option>
                     @foreach($gateways as $value => $label)
+                        @continue($value === 'hdfcstatus')
                         <option value="{{ $value }}" {{ ($filters['gateway'] ?? '') === $value ? 'selected' : '' }}>{{ $label }}</option>
                     @endforeach
                 </select>

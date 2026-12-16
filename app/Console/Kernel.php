@@ -36,6 +36,9 @@ class Kernel extends ConsoleKernel
             ->when(function () { return \Illuminate\Support\Facades\Cache::has('hdfc-recovery-requested'); })
             ->withoutOverlapping(1440);
         //$schedule->command('update:users')->dailyAt('7:00');
+        $schedule->command('payments:recover-razorpay --preview')->everyMinute()
+            ->when(function () { return \Illuminate\Support\Facades\Cache::has('razorpay-recovery-requested'); })
+            ->withoutOverlapping(1440);
 
 
     }

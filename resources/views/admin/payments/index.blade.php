@@ -2,6 +2,27 @@
 @section('styles')
 @parent
 <style>
+    .payment-recovery { margin: 4px 0 24px; padding: 24px; border: 1px solid #e0e6ef; border-radius: 14px; background: #fff; box-shadow: 0 3px 14px rgba(16, 36, 61, .035); }
+    .payment-recovery-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+    .payment-recovery-heading h2 { margin: 0 0 5px; color: #172b4d; font-size: 17px; font-weight: 700; line-height: 1.4; }
+    .payment-recovery-heading p { margin: 0; color: #64748b; font-size: 12px; line-height: 1.6; }
+    .payment-recovery-tag { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 20px; background: #f1f7f4; color: #32634d; font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .payment-recovery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .payment-recovery-card { display: flex; flex-direction: column; padding: 20px; border: 1px solid #e4e9f1; border-radius: 10px; background: #fbfcfe; }
+    .payment-recovery-card-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .payment-recovery-icon { display: grid; place-items: center; width: 42px; height: 42px; flex-shrink: 0; border: 1px solid #e2e8f1; border-radius: 10px; background: #fff; color: #334d72; font-size: 17px; }
+    .payment-recovery-card h3 { margin: 0 0 3px; color: #172b4d; font-size: 15px; font-weight: 700; line-height: 1.4; }
+    .payment-recovery-card-heading p { margin: 0; color: #77859a; font-size: 11px; }
+    .payment-recovery-description { margin: 0 0 18px; color: #64748b; font-size: 12px; line-height: 1.7; }
+    .payment-recovery-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: auto 0 0; }
+    .payment-recovery-actions .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 9px 13px; border-radius: 7px; font-size: 12px; font-weight: 600; line-height: 1.4; }
+    .payment-recovery-actions .payment-recovery-latest { border: 1px solid #dce3ed; background: #fff; color: #405571; text-decoration: none; }
+    .payment-recovery-actions .payment-recovery-latest:hover { border-color: #aab9cc; background: #f0f4f9; color: #172b4d; }
+    .payment-recovery-actions .btn:focus-visible { outline: 3px solid #94b8f5; outline-offset: 3px; }
+    .payment-recovery-footnote { display: flex; align-items: flex-start; gap: 8px; margin: 16px 0 0; color: #77859a; font-size: 11px; line-height: 1.7; }
+    .payment-recovery-footnote i { margin-top: 4px; }
+    @media (max-width: 900px) { .payment-recovery-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 480px) { .payment-recovery { padding: 16px; } .payment-recovery-card { padding: 16px; } .payment-recovery-actions .btn { flex: 1 1 100%; } }
     .datatable-Payment .clubman-retry-form { display: inline-block; margin-left: 10px; vertical-align: middle; }
     .datatable-Payment .clubman-retry {
         display: inline-flex; align-items: center; gap: 6px;
@@ -49,6 +70,39 @@
         #hdfc-review-dialog .hdfc-review-footer { padding: 16px; align-items: stretch; flex-direction: column; gap: 12px; }
         #hdfc-review-dialog .hdfc-review-actions { flex-wrap: wrap; justify-content: flex-end; }
     }
+    /* AdminLTE resets every dialog to display:block, including closed dialogs. */
+    #razorpay-review-dialog:not([open]) { display: none !important; }
+    #razorpay-review-dialog[open] {
+        display: flex; flex-direction: column; position: fixed; inset: 0;
+        width: min(1120px, calc(100vw - 32px)); height: auto;
+        max-width: none; max-height: calc(100dvh - 48px); margin: auto;
+        padding: 0; overflow: hidden; border: 1px solid #dce3ee;
+        border-radius: 16px; background: #fff; color: #172b4d;
+        box-shadow: 0 24px 80px rgba(15, 23, 42, .28);
+        font-family: inherit; text-align: left;
+    }
+    #razorpay-review-dialog::backdrop { background: rgba(15, 23, 42, .6); }
+    #razorpay-review-dialog .razorpay-review-header { padding: 22px 24px 18px; border-bottom: 1px solid #e5eaf2; flex-shrink: 0; }
+    #razorpay-review-dialog .razorpay-review-eyebrow { margin: 0 0 6px; color: #c71938; font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    #razorpay-review-dialog #razorpay-review-title { margin: 0; color: #10243d; font-size: 21px; line-height: 1.4; font-weight: 700; }
+    #razorpay-review-dialog .razorpay-review-body { padding: 20px 24px; overflow: auto; min-height: 0; }
+    #razorpay-review-dialog #razorpay-review-message { padding: 12px 14px; margin: 0 0 16px; border-radius: 8px; background: #f1f5fb; color: #405571; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+    #razorpay-review-dialog .razorpay-review-table { overflow: auto; max-height: 45vh; border: 1px solid #e5eaf2; border-radius: 8px; }
+    #razorpay-review-dialog table { width: 100%; min-width: 850px; margin: 0; font-size: 12px; border-collapse: collapse; }
+    #razorpay-review-dialog th { position: sticky; top: 0; z-index: 1; background: #f7f9fc; color: #52647d; padding: 12px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+    #razorpay-review-dialog td { padding: 12px; border-top: 1px solid #e5eaf2; vertical-align: middle; overflow-wrap: anywhere; }
+    #razorpay-review-dialog td:first-child { color: #087c58; font-weight: 700; }
+    #razorpay-review-dialog th:last-child, #razorpay-review-dialog td:last-child { min-width: 220px; max-width: 280px; }
+    #razorpay-review-dialog .razorpay-review-footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 24px; border-top: 1px solid #e5eaf2; background: #fafbfd; flex-shrink: 0; }
+    #razorpay-review-dialog .razorpay-review-note { margin: 0; max-width: 440px; color: #64748b; font-size: 12px; line-height: 1.6; }
+    #razorpay-review-dialog .razorpay-review-actions { display: flex; gap: 10px; flex-shrink: 0; }
+    #razorpay-review-dialog button:focus-visible { outline: 3px solid #94b8f5; outline-offset: 3px; }
+    @media (max-width: 700px) {
+        #razorpay-review-dialog[open] { max-height: calc(100dvh - 24px); }
+        #razorpay-review-dialog .razorpay-review-header, #razorpay-review-dialog .razorpay-review-body { padding: 16px; }
+        #razorpay-review-dialog .razorpay-review-footer { padding: 16px; align-items: stretch; flex-direction: column; gap: 12px; }
+        #razorpay-review-dialog .razorpay-review-actions { flex-wrap: wrap; justify-content: flex-end; }
+    }
 </style>
 @endsection
 @section('content')
@@ -56,14 +110,42 @@
     <div class="alert alert-info" role="status">{{ session('hdfc_recovery_notice') }}</div>
 @endif
 @can('payment_edit')
-    <div class="mb-3">
-        <form id="hdfc-check-form" method="POST" action="{{ route('admin.payments.recoverHdfc') }}">
-            @csrf
-            <button type="submit" class="btn btn-primary">Check HDFC Payments Now</button>
-            <button type="button" id="hdfc-view-preview" class="btn btn-link">View latest check</button>
-        </form>
-        <small class="d-block mt-2 text-muted">Review proposed payments in the popup, then confirm to save. Missing payments require a report with merchant order IDs.</small>
-    </div>
+    <section class="payment-recovery" aria-labelledby="payment-recovery-title">
+        <div class="payment-recovery-heading">
+            <div>
+                <h2 id="payment-recovery-title">Payment reconciliation</h2>
+                <p>Verify gateway payments and review any missing or incomplete records.</p>
+            </div>
+            <span class="payment-recovery-tag"><i class="fas fa-check-circle" aria-hidden="true"></i> Review before saving</span>
+        </div>
+        <div class="payment-recovery-grid">
+            <article class="payment-recovery-card" aria-labelledby="hdfc-recovery-heading">
+                <div class="payment-recovery-card-heading">
+                    <span class="payment-recovery-icon"><i class="fas fa-university" aria-hidden="true"></i></span>
+                    <div><h3 id="hdfc-recovery-heading">HDFC Smart Pay</h3><p>Gateway verification</p></div>
+                </div>
+                <p class="payment-recovery-description">Check HDFC payments and review proposed additions or updates before saving.</p>
+                <form class="payment-recovery-actions" id="hdfc-check-form" method="POST" action="{{ route('admin.payments.recoverHdfc') }}">
+                    @csrf
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-sync-alt" aria-hidden="true"></i> Check HDFC Payments Now</button>
+                    <button type="button" id="hdfc-view-preview" class="btn payment-recovery-latest" aria-label="View latest HDFC check"><i class="far fa-file-alt" aria-hidden="true"></i> View latest check</button>
+                </form>
+            </article>
+            <article class="payment-recovery-card" aria-labelledby="razorpay-recovery-heading">
+                <div class="payment-recovery-card-heading">
+                    <span class="payment-recovery-icon"><i class="fas fa-credit-card" aria-hidden="true"></i></span>
+                    <div><h3 id="razorpay-recovery-heading">Razorpay</h3><p>Gateway verification</p></div>
+                </div>
+                <p class="payment-recovery-description">Check Razorpay payments and review proposed additions or updates before saving.</p>
+                <form class="payment-recovery-actions" id="razorpay-check-form" method="POST" action="{{ route('admin.payments.recoverRazorpay') }}">
+                    @csrf
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-sync-alt" aria-hidden="true"></i> Check Razorpay Payments Now</button>
+                    <button type="button" id="razorpay-view-preview" class="btn payment-recovery-latest" aria-label="View latest Razorpay check"><i class="far fa-file-alt" aria-hidden="true"></i> View latest check</button>
+                </form>
+            </article>
+        </div>
+        <p class="payment-recovery-footnote"><i class="fas fa-info-circle" aria-hidden="true"></i><span>Changes are saved only after you confirm the preview. Completely missing payments require a report with gateway order or payment references.</span></p>
+    </section>
     <dialog id="hdfc-review-dialog" aria-labelledby="hdfc-review-title" aria-describedby="hdfc-review-message">
         <div class="hdfc-review-header">
             <p class="hdfc-review-eyebrow">HDFC Smart Pay</p>
@@ -83,6 +165,28 @@
             <div class="hdfc-review-actions">
             <button type="button" id="hdfc-review-close" class="btn btn-secondary">Cancel / Close</button>
             <button type="button" id="hdfc-review-confirm" class="btn btn-success" disabled>Confirm and save changes</button>
+            </div>
+        </div>
+    </dialog>
+    <dialog id="razorpay-review-dialog" aria-labelledby="razorpay-review-title" aria-describedby="razorpay-review-message">
+        <div class="razorpay-review-header">
+            <p class="razorpay-review-eyebrow">Razorpay</p>
+            <h4 id="razorpay-review-title">Review payment changes</h4>
+        </div>
+        <div class="razorpay-review-body">
+        <p id="razorpay-review-message" role="status" aria-live="polite"></p>
+        <div class="razorpay-review-table">
+            <table>
+                <thead><tr><th>Action</th><th>Order ID</th><th>Member</th><th>Current status</th><th>Current amount</th><th>Razorpay amount</th><th>Payment date (IST)</th><th>New status</th><th>Clubman check</th></tr></thead>
+                <tbody id="razorpay-review-rows"></tbody>
+            </table>
+        </div>
+        </div>
+        <div class="razorpay-review-footer">
+            <p class="razorpay-review-note">Confirm to save. Dates use Razorpay payment creation time unless a report supplies completion time. Clubman and dues are not updated.</p>
+            <div class="razorpay-review-actions">
+            <button type="button" id="razorpay-review-close" class="btn btn-secondary">Cancel / Close</button>
+            <button type="button" id="razorpay-review-confirm" class="btn btn-success" disabled>Confirm and save changes</button>
             </div>
         </div>
     </dialog>
@@ -367,6 +471,136 @@
             message.textContent = 'Verifying and saving the confirmed changes. Please wait...';
             try {
                 const result = await request(@json(route('admin.payments.hdfcConfirm')), {preview_id: previewId});
+                previewId = null;
+                message.textContent = result.message + ' Added: ' + result.counts.inserted + '; updated: ' + result.counts.updated + '; already recorded: ' + result.counts.ignored + '.';
+                closeButton.textContent = 'Close and refresh payments';
+                closeButton.onclick = function () { window.location.reload(); };
+            } catch (error) {
+                message.textContent = error.message;
+                confirmButton.disabled = false;
+            } finally {
+                saving = false;
+                closeButton.disabled = false;
+            }
+        });
+    });
+    document.addEventListener('DOMContentLoaded', function () {
+        const form = document.getElementById('razorpay-check-form');
+        if (!form) return;
+        const dialog = document.getElementById('razorpay-review-dialog');
+        const message = document.getElementById('razorpay-review-message');
+        const rows = document.getElementById('razorpay-review-rows');
+        const confirmButton = document.getElementById('razorpay-review-confirm');
+        const closeButton = document.getElementById('razorpay-review-close');
+        let previewId = null;
+        let timer = null;
+        let saving = false;
+        let checking = false;
+        const csrf = @json(csrf_token());
+        async function request(url, data) {
+            const response = await fetch(url, {
+                method: data ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
+                headers: {'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, ...(data ? {'Content-Type': 'application/json'} : {})},
+                ...(data ? {body: JSON.stringify(data)} : {})
+            });
+            let result;
+            try { result = await response.json(); }
+            catch (error) { throw new Error('Unable to read the response. Check your login and try again.'); }
+            if (!response.ok) throw new Error(result.message || 'The Razorpay check failed. Please try again.');
+            return result;
+        }
+        function openReview() {
+            clearTimeout(timer);
+            rows.replaceChildren();
+            previewId = null;
+            confirmButton.disabled = true;
+            message.textContent = 'Loading Razorpay payment preview...';
+            if (!dialog.open) dialog.showModal();
+        }
+        async function refreshPreview() {
+            if (!dialog.open || saving) return;
+            try {
+                const result = await request(@json(route('admin.payments.razorpayPreview')));
+                rows.replaceChildren();
+                confirmButton.disabled = true;
+                previewId = null;
+                if (result.requested || result.status.state === 'running') {
+                    message.textContent = result.requested
+                        ? 'Waiting for the server scheduler (usually within one minute). No payment changes have been saved.'
+                        : 'Checking Razorpay payments. No payment changes have been saved.';
+                    timer = setTimeout(refreshPreview, 3000);
+                    return;
+                }
+                if (!result.preview_id) {
+                    message.textContent = result.status.state === 'awaiting-confirmation'
+                        ? 'The preview expired. Close this popup and run another check.'
+                        : 'No pending preview. Close this popup and click Check Razorpay Payments Now.';
+                    return;
+                }
+                previewId = result.preview_id;
+                result.items.forEach(function (item) {
+                    const tr = document.createElement('tr');
+                    [item.action, item.order_id, item.member_name + ' ' + item.member_code,
+                        item.old_status, item.old_amount ?? '—', item.amount, item.paid_at, 'Successful'].forEach(function (value) {
+                        const td = document.createElement('td');
+                        td.textContent = value;
+                        tr.appendChild(td);
+                    });
+                    rows.appendChild(tr);
+                    const clubmanCell = document.createElement('td');
+                    const clubman = item.clubman || {label: 'Unable to verify', message: 'Run a new check to include Clubman verification.'};
+                    const badge = document.createElement('span');
+                    badge.className = 'badge ' + (clubman.status === 'found' ? 'badge-success' : (clubman.status === 'not_found' ? 'badge-warning' : 'badge-secondary'));
+                    badge.textContent = clubman.label;
+                    clubmanCell.appendChild(badge);
+                    const detail = document.createElement('small');
+                    detail.className = 'd-block mt-1 text-muted';
+                    detail.textContent = clubman.message;
+                    clubmanCell.appendChild(detail);
+                    if (clubman.checked_at) {
+                        const checked = document.createElement('small');
+                        checked.className = 'd-block mt-1 text-muted';
+                        checked.textContent = 'Checked: ' + new Date(clubman.checked_at).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata'}) + ' IST';
+                        clubmanCell.appendChild(checked);
+                    }
+                    tr.appendChild(clubmanCell);
+                });
+                const adds = result.items.filter(item => item.action === 'Add').length;
+                message.textContent = result.items.length
+                    ? adds + ' new payment(s), ' + (result.items.length - adds) + ' payment(s) to update. Review and confirm below. This preview expires after 30 minutes.'
+                    : 'No new or updated successful payments were found. Nothing will be saved.';
+                if (result.status.errors) message.textContent += ' ' + result.status.errors + ' check(s) failed; those payments are excluded. Check the server log.';
+                confirmButton.disabled = result.items.length === 0;
+            } catch (error) {
+                message.textContent = error.message;
+            }
+        }
+        form.addEventListener('submit', async function (event) {
+            event.preventDefault();
+            if (checking || saving) return;
+            checking = true;
+            openReview();
+            try {
+                await request(form.action, {});
+                await refreshPreview();
+            } catch (error) { message.textContent = error.message; }
+            finally { checking = false; }
+        });
+        document.getElementById('razorpay-view-preview').addEventListener('click', function () {
+            openReview();
+            refreshPreview();
+        });
+        closeButton.addEventListener('click', function () { if (!saving) dialog.close(); });
+        dialog.addEventListener('close', function () { clearTimeout(timer); });
+        dialog.addEventListener('cancel', function (event) { if (saving) event.preventDefault(); });
+        confirmButton.addEventListener('click', async function () {
+            if (!previewId || saving) return;
+            saving = true;
+            confirmButton.disabled = true;
+            closeButton.disabled = true;
+            message.textContent = 'Verifying and saving the confirmed changes. Please wait...';
+            try {
+                const result = await request(@json(route('admin.payments.razorpayConfirm')), {preview_id: previewId});
                 previewId = null;
                 message.textContent = result.message + ' Added: ' + result.counts.inserted + '; updated: ' + result.counts.updated + '; already recorded: ' + result.counts.ignored + '.';
                 closeButton.textContent = 'Close and refresh payments';

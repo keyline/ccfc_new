@@ -64,6 +64,52 @@ class PaymentsController extends Controller
         return response()->json(['message' => 'Confirmed changes saved successfully.', 'counts' => $counts]);
     }
 
+    public function recoverRazorpay()
+    {
+        abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        $status = Cache::get('razorpay-recovery-status', []);
+        if (($status['state'] ?? '') === 'running' ||
+            !Cache::add('razorpay-recovery-requested', true, now()->addDay())) {
+            if (request()->expectsJson()) {
+                return response()->json(['message' => 'An Razorpay check is already requested or running.']);
+            }
+            return redirect()->route('admin.payments.index')->with('razorpay_recovery_notice', 'An Razorpay check is already requested or running. Refresh this page to see its result.');
+        }
+
+        $message = 'Razorpay preview requested. It will start on the next scheduler run, usually within one minute. No payments will be saved until you confirm.';
+        if (request()->expectsJson()) {
+            return response()->json(['message' => $message]);
+        }
+        return redirect()->route('admin.payments.index')->with('razorpay_recovery_notice', $message);
+    }
+
+    public function razorpayRecoveryPreview()
+    {
+        abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        $preview = Cache::get('razorpay-recovery-preview');
+        return response()->json([
+            'requested' => Cache::has('razorpay-recovery-requested'),
+            'status' => Cache::get('razorpay-recovery-status', []),
+            'preview_id' => $preview['id'] ?? null,
+            'items' => array_map(function ($item) { return $item['display']; }, $preview['items'] ?? []),
+        ]);
+    }
+
+    public function confirmRazorpayRecovery(Request $request, \App\Services\RazorpayRecoveryReview $review, \App\Services\RazorpayPaymentRecovery $recovery)
+    {
+        abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        $request->validate(['preview_id' => 'required|uuid']);
+        try {
+            $counts = $review->confirm($request->input('preview_id'), $recovery);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json(['message' => 'The confirmation failed. No payment changes were saved. Please try again.'], 500);
+        }
+        return response()->json(['message' => 'Confirmed changes saved successfully.', 'counts' => $counts]);
+    }
+
     public function retryClubman($transaction, ClubmanPaymentPosting $posting)
     {
         abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');

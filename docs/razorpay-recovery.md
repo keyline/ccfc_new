@@ -15,7 +15,7 @@ order_id,amount,member_code,paid_at
 order_EXAMPLE,1186.76,D077,2026-12-10T08:34:09+05:30
 ```
 
-Amounts in CSV are rupees. Member identification must also be available in the authenticated order/payment notes (`udf1` user ID, `udf2` member code); report data alone cannot assign a missing payment to a member.
+Amounts in CSV are rupees. Member identification must also be available in authenticated order/payment notes. Website notes use a numeric `udf1` user ID and `udf2` member code. Mobile notes may use the membership code in `udf1`, `udf2` and `user_id`. Recovery normalizes both formats and rejects conflicting IDs/codes across the order and payment. Report data alone cannot assign a missing payment to a member.
 
 ```sh
 php artisan payments:recover-razorpay --dry-run

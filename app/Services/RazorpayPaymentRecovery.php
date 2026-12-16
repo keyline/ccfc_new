@@ -103,18 +103,12 @@ class RazorpayPaymentRecovery
             if ($match->status === 'successful') return 'ignored';
             $orderId = $match->transaction_id;
         }
-        $notes = $gatewayOrder['notes'] ?? [];
-        foreach (['udf1', 'udf2'] as $field) {
-            if (isset($payment['notes'][$field]) && isset($notes[$field]) &&
-                (string) $payment['notes'][$field] !== (string) $notes[$field]) {
-                throw new RuntimeException('Razorpay member metadata mismatch.');
-            }
-        }
+        $member = $this->memberMetadata([$gatewayOrder['notes'] ?? [], $payment['notes'] ?? []]);
         $order = [
             'status' => 'captured', 'orderId' => $orderId,
             'amount' => $payment['amount'] / 100, 'currency' => 'INR',
-            'udf1' => $notes['udf2'] ?? $payment['notes']['udf2'] ?? '',
-            'udf2' => $notes['udf1'] ?? $payment['notes']['udf1'] ?? '',
+            'udf1' => $member['code'],
+            'udf2' => $member['id'],
             'paymentGatewayResponse' => ['created' => isset($payment['created_at'])
                 ? Carbon::createFromTimestamp($payment['created_at'], 'UTC')->toIso8601String() : null],
             'razorpay_payment' => $payment,
@@ -128,6 +122,35 @@ class RazorpayPaymentRecovery
             );
         }
         return $result;
+    }
+
+    private function memberMetadata(array $sources): array
+    {
+        $ids = [];
+        $codes = [];
+        foreach ($sources as $notes) {
+            if (!is_array($notes)) throw new RuntimeException('Invalid Razorpay member metadata.');
+            foreach (['udf1', 'udf2', 'user_id'] as $field) {
+                $value = $notes[$field] ?? '';
+                if (!is_string($value) && !is_int($value)) {
+                    throw new RuntimeException('Invalid Razorpay member metadata.');
+                }
+                $value = trim((string) $value);
+                if ($value === '') continue;
+                // Website notes use a numeric udf1; mobile notes may use the member code in all three fields.
+                if ($field !== 'udf2' && ctype_digit($value)) {
+                    $ids[] = $value;
+                } else {
+                    $codes[] = $value;
+                }
+            }
+        }
+        $ids = array_values(array_unique($ids));
+        $codes = array_values(array_unique($codes));
+        if (count($ids) > 1 || count($codes) > 1) {
+            throw new RuntimeException('Razorpay member metadata mismatch.');
+        }
+        return ['id' => $ids[0] ?? '', 'code' => $codes[0] ?? ''];
     }
 
     // Accepts only the result of the authenticated server-to-server status request.

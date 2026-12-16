@@ -22,14 +22,14 @@ class RazorpayPaymentRecoveryTest extends TestCase
         config(['razorpay_recovery.report_timezone' => 'Asia/Kolkata']);
     }
 
-    private function gatewayService(array $paymentOverrides = [], ?array $pages = null): RazorpayPaymentRecovery
+    private function gatewayService(array $paymentOverrides = [], ?array $pages = null, ?array $orderNotes = null): RazorpayPaymentRecovery
     {
         $payment = array_merge(['id' => 'pay_recovery', 'order_id' => 'order_recovery',
             'amount' => 118676, 'currency' => 'INR', 'status' => 'captured', 'captured' => true,
             'created_at' => 1768034049, 'amount_refunded' => 0], $paymentOverrides);
         $gatewayOrder = \Mockery::mock();
         $gatewayOrder->shouldReceive('toArray')->andReturn(['id' => 'order_recovery', 'amount' => 118676,
-            'currency' => 'INR', 'notes' => ['udf1' => '1', 'udf2' => 'D077']]);
+            'currency' => 'INR', 'notes' => $orderNotes ?? ['udf1' => '1', 'udf2' => 'D077']]);
         $list = \Mockery::mock();
         $list->shouldReceive('toArray')->andReturn(['items' => [$payment]]);
         $gatewayOrder->shouldReceive('payments')->andReturn($list);
@@ -107,6 +107,34 @@ class RazorpayPaymentRecoveryTest extends TestCase
     {
         $this->expectExceptionMessage('member metadata mismatch');
         $this->gatewayService(['notes' => ['udf1' => '999']])->recover('order_recovery', [], true);
+    }
+
+    public function test_mobile_membership_code_in_udf1_is_not_treated_as_a_database_id(): void
+    {
+        DB::table('users')->where('id', 1)->update(['user_code' => 'S229']);
+        $service = $this->gatewayService(['notes' => ['udf1' => 'S229', 'udf2' => 'S229', 'user_id' => 'S229']], null,
+            ['udf1' => 'S229', 'udf2' => 'S229']);
+        // Replace the helper's D077-specific Clubman expectation for this member.
+        $this->mock(\App\Services\ClubmanPaymentLookup::class)->shouldReceive('check')
+            ->with('S229', 'pay_recovery', 1186.76, \Mockery::type('string'))->andReturn(['status' => 'found']);
+        $this->assertSame('would-insert', $service->recover('pay_recovery', [], true));
+        $this->assertSame('S229', $service->preview()['display']['member_code']);
+        $this->assertSame('', $service->preview()['order']['udf2']);
+        $this->assertSame('inserted', $service->saveVerified($service->preview()['order']));
+        $this->assertSame(1, DB::table('payu_transactions')->value('paid_for_id'));
+    }
+
+    public function test_different_note_formats_resolve_to_the_same_member(): void
+    {
+        $service = $this->gatewayService(['notes' => ['udf1' => 'D077', 'udf2' => 'D077', 'user_id' => 'D077']]);
+        $this->assertSame('would-insert', $service->recover('pay_recovery', [], true));
+        $this->assertSame('1', $service->preview()['order']['udf2']);
+    }
+
+    public function test_conflicting_mobile_member_codes_are_rejected(): void
+    {
+        $this->expectExceptionMessage('member metadata mismatch');
+        $this->gatewayService(['notes' => ['udf1' => 'WRONG', 'udf2' => 'D077']])->recover('pay_recovery', [], true);
     }
 
     public function test_command_stages_a_preview_without_saving_payments(): void

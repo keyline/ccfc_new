@@ -145,6 +145,37 @@ class RazorpayPaymentRecoveryTest extends TestCase
         $this->assertNotContains('pay_0', $ids);
     }
 
+    public function test_running_scan_publishes_partial_results_and_blocks_confirmation(): void
+    {
+        config(['cache.default' => 'array', 'razorpay_recovery.report_directory' => storage_path('app/testing-no-reports')]);
+        $service = \Mockery::mock(RazorpayPaymentRecovery::class)->makePartial();
+        $service->shouldReceive('capturedPaymentIds')->andReturnUsing(function () {
+            yield 'pay_first';
+            yield 'pay_second';
+        });
+        $service->shouldReceive('recover')->with('pay_first', [], true)->andReturnUsing(function () use ($service) {
+            return $service->saveVerified($this->order(), [], true);
+        });
+        $service->shouldReceive('recover')->with('pay_second', [], true)->andReturnUsing(function () use ($service) {
+            $status = \Illuminate\Support\Facades\Cache::get('razorpay-recovery-status');
+            $preview = \Illuminate\Support\Facades\Cache::get('razorpay-recovery-preview');
+            $this->assertSame('running', $status['state']);
+            $this->assertSame(1, $status['checked']);
+            $this->assertCount(1, $preview['items']);
+            $this->assertSame(0, DB::table('payu_transactions')->count());
+            try {
+                (new \App\Services\RazorpayRecoveryReview())->confirm($preview['id'], $service);
+                $this->fail('Running previews must not be confirmed.');
+            } catch (\RuntimeException $exception) {
+                $this->assertStringContainsString('check is running', $exception->getMessage());
+            }
+            return $service->saveVerified($this->order(), [], true);
+        });
+        $this->app->instance(RazorpayPaymentRecovery::class, $service);
+        $this->artisan('payments:recover-razorpay', ['--preview' => true])->assertExitCode(0);
+        $this->assertSame('awaiting-confirmation', \Illuminate\Support\Facades\Cache::get('razorpay-recovery-status')['state']);
+    }
+
     public function test_incomplete_discovery_is_reported_in_the_preview_status(): void
     {
         config(['cache.default' => 'array', 'razorpay_recovery.report_directory' => storage_path('app/testing-no-reports')]);

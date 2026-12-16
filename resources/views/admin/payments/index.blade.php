@@ -524,7 +524,7 @@
                 rows.replaceChildren();
                 confirmButton.disabled = true;
                 previewId = null;
-                if (result.requested || result.status.state === 'running') {
+                if (result.requested) {
                     message.textContent = result.requested
                         ? 'Waiting for the server scheduler (usually within one minute). No payment changes have been saved.'
                         : 'Checking Razorpay payments. No payment changes have been saved.';
@@ -565,6 +565,18 @@
                     }
                     tr.appendChild(clubmanCell);
                 });
+                if (result.status.state === 'running') {
+                    message.textContent = 'Checking Razorpay: ' + (result.status.checked ?? 0) + ' checked; '
+                        + result.items.length + ' change(s) found; ' + (result.status.errors ?? 0) + ' need attention.';
+                    if (result.status.current_reference) message.textContent += ' Current: ' + result.status.current_reference + '.';
+                    const heartbeat = Date.parse(result.status.heartbeat_at || result.status.started_at || '');
+                    if (Number.isFinite(heartbeat) && Date.now() - heartbeat > 300000) {
+                        message.textContent += ' No progress for over 5 minutes. Check the server process and Laravel log; the scan may have stopped.';
+                    }
+                    message.textContent += ' Confirmation becomes available when the scan finishes.';
+                    timer = setTimeout(refreshPreview, 3000);
+                    return;
+                }
                 const adds = result.items.filter(item => item.action === 'Add').length;
                 message.textContent = result.items.length
                     ? adds + ' new payment(s), ' + (result.items.length - adds) + ' payment(s) to update. Review and confirm below. This preview expires after 30 minutes.'

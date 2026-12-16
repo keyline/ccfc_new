@@ -27,6 +27,8 @@ class RecoverRazorpayPayments extends Command
         $seen = [];
         $issues = [];
         $discovered = 0;
+        $checked = 0;
+        $previewId = (string) \Illuminate\Support\Str::uuid();
         // Recovery writes are available only through the confirmed admin preview.
         $previewMode = !$this->option('dry-run');
         $publishStatus = !$this->option('dry-run');
@@ -37,10 +39,19 @@ class RecoverRazorpayPayments extends Command
             }
             Cache::put('razorpay-recovery-status', ['state' => 'running', 'started_at' => now()->toIso8601String()], now()->addDay());
         }
-        $process = function ($id, $report = []) use ($recovery, &$errors, &$counts, &$items, &$seen, &$issues, $previewMode) {
+        $publishProgress = function ($reference = 'Fetching Razorpay payments') use (&$items, &$counts, &$errors, &$issues, &$discovered, &$checked, $previewId, $publishStatus) {
+            if (!$publishStatus) return;
+            Cache::put('razorpay-recovery-preview', ['id' => $previewId, 'items' => array_values($items)], now()->addMinutes(30));
+            Cache::put('razorpay-recovery-status', ['state' => 'running', 'heartbeat_at' => now()->toIso8601String(),
+                'current_reference' => $reference, 'checked' => $checked, 'discovered' => $discovered,
+                'counts' => $counts, 'errors' => $errors, 'issues' => array_slice($issues, 0, 100)], now()->addDay());
+        };
+        $publishProgress();
+        $process = function ($id, $report = []) use ($recovery, &$errors, &$counts, &$items, &$seen, &$issues, &$checked, $publishProgress, $previewMode) {
             if (isset($seen[$id])) {
                 return;
             }
+            $publishProgress($id);
             try {
                 $result = $recovery->recover($id, $report, true);
                 $seen[$id] = true;
@@ -55,6 +66,9 @@ class RecoverRazorpayPayments extends Command
                 if (count($issues) < 100) $issues[] = ['reference' => (string) $id, 'message' => $e->getMessage()];
                 $this->error($id . ': ' . $e->getMessage());
                 Log::error('Razorpay daily recovery failed', ['order_id' => $id, 'error' => $e->getMessage()]);
+            } finally {
+                $checked++;
+                $publishProgress($id);
             }
         };
         try {
@@ -95,11 +109,11 @@ class RecoverRazorpayPayments extends Command
         } finally {
             if ($publishStatus) {
                 if ($previewMode) {
-                    Cache::put('razorpay-recovery-preview', ['id' => (string) \Illuminate\Support\Str::uuid(), 'items' => array_values($items)], now()->addMinutes(30));
+                    Cache::put('razorpay-recovery-preview', ['id' => $previewId, 'items' => array_values($items)], now()->addMinutes(30));
                 }
                 Cache::put('razorpay-recovery-status', ['state' => $previewMode ? 'awaiting-confirmation' : ($errors ? 'completed-with-errors' : 'completed'),
                     'finished_at' => now()->toIso8601String(), 'counts' => $counts, 'errors' => $errors,
-                    'discovered' => $discovered, 'issues' => array_slice($issues, 0, 100)], now()->addDays(7));
+                    'discovered' => $discovered, 'checked' => $checked, 'issues' => array_slice($issues, 0, 100)], now()->addDays(7));
             }
             $lock->release();
         }

@@ -51,12 +51,13 @@ class RazorpayRecoveryReview
                     $fresh = $recovery->preview();
                     $oldDisplay = $item['display'];
                     $freshDisplay = $fresh['display'] ?? [];
-                    // Clubman lookup is informational; its timestamp/status is not a payment edit.
+                    // Compare gateway details, then separately require a confirmed Clubman reference.
                     unset($oldDisplay['clubman'], $freshDisplay['clubman']);
                     if (!$fresh || $freshDisplay !== $oldDisplay) {
                         throw new RuntimeException('Razorpay payment details changed. Run another check before confirming.');
                     }
-                    $result = $recovery->saveVerified($fresh['order'], $fresh['report']);
+                    $clubmanReference = $recovery->confirmClubman($fresh);
+                    $result = $recovery->saveVerified($fresh['order'], $fresh['report'], false, $clubmanReference);
                     $counts[$result]++;
                 }
                 return $counts;

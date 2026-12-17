@@ -229,7 +229,7 @@
         </div>
         </div>
         <div class="razorpay-review-footer">
-            <p class="razorpay-review-note">Confirm to save. Dates use Razorpay payment creation time unless a report supplies completion time. Clubman and dues are not updated.</p>
+            <p class="razorpay-review-note">Selected payments are verified in Clubman first. Missing entries are posted to Clubman, then saved here with their Clubman reference. Member dues in this application are not updated.</p>
             <div class="razorpay-review-actions">
             <button type="button" id="razorpay-review-close" class="btn btn-secondary">Cancel / Close</button>
             <button type="button" id="razorpay-review-confirm" class="btn btn-success" disabled>Save selected payments (0)</button>
@@ -744,7 +744,7 @@
             saving = true;
             rows.querySelectorAll('input.payment-selection').forEach(input => { input.disabled = true; });
             selectAll.disabled = true;
-            setProgress('saving', 'Verifying and saving changes', 'Checking payment details again before saving your confirmed changes.');
+            setProgress('saving', 'Verifying and saving changes', 'Rechecking Razorpay, verifying or posting to Clubman, then saving the Clubman reference here.');
             confirmButton.disabled = true;
             closeButton.disabled = true;
             message.textContent = 'Verifying and saving the confirmed changes. Please wait...';

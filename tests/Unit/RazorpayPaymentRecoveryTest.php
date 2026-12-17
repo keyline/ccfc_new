@@ -17,9 +17,10 @@ class RazorpayPaymentRecoveryTest extends TestCase
         $db->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
         DB::swap($db->getDatabaseManager());
         DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY, user_code TEXT, deleted_at TEXT)');
-        DB::statement('CREATE TABLE payu_transactions (id INTEGER PRIMARY KEY, transaction_id TEXT UNIQUE, gateway TEXT, paid_for_id INTEGER, paid_for_type TEXT, body TEXT, response TEXT, status TEXT, paid_at TEXT, verified_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT, destination TEXT, hash TEXT, payment_source TEXT)');
+        DB::statement('CREATE TABLE payu_transactions (id INTEGER PRIMARY KEY, transaction_id TEXT UNIQUE, gateway TEXT, paid_for_id INTEGER, paid_for_type TEXT, body TEXT, response TEXT, status TEXT, paid_at TEXT, verified_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT, destination TEXT, hash TEXT, payment_source TEXT, clubman_status TEXT, clubman_unique_ref_id TEXT, clubman_checked_at TEXT)');
         DB::table('users')->insert(['id' => 1, 'user_code' => 'D077']);
         config(['razorpay_recovery.report_timezone' => 'Asia/Kolkata']);
+        $this->mock(\App\Services\ClubmanPaymentLookup::class)->shouldReceive('checkVoucher')->andReturn(['status' => 'found', 'unique_ref_id' => 'REF/EXISTING']);
     }
 
     private function gatewayService(array $paymentOverrides = [], ?array $pages = null, ?array $orderNotes = null): RazorpayPaymentRecovery
@@ -291,6 +292,8 @@ class RazorpayPaymentRecoveryTest extends TestCase
         $this->assertSame(1, $counts['inserted']);
         $this->assertSame(1, DB::table('payu_transactions')->count());
         $this->assertSame('order_recovery', DB::table('payu_transactions')->value('transaction_id'));
+        $this->assertSame('success', DB::table('payu_transactions')->value('clubman_status'));
+        $this->assertSame('REF/EXISTING', DB::table('payu_transactions')->value('clubman_unique_ref_id'));
         $remaining = \Illuminate\Support\Facades\Cache::get('razorpay-recovery-preview');
         $this->assertNotSame('selection', $remaining['id']);
         $this->assertSame('order_other', $remaining['items'][0]['display']['order_id']);
@@ -313,6 +316,56 @@ class RazorpayPaymentRecoveryTest extends TestCase
     public function invalidSelections(): array
     {
         return [[[]], [['unknown']], [['order_recovery', 'order_recovery']]];
+    }
+
+    public function test_missing_clubman_payment_is_posted_before_local_insert_and_reference_is_saved(): void
+    {
+        $service = \Mockery::mock(RazorpayPaymentRecovery::class)->makePartial();
+        $this->stageReview($service, $this->order());
+        $service->shouldReceive('recover')->once()->andReturnUsing(function () use ($service) {
+            return $service->saveVerified($this->order(), [], true);
+        });
+        $this->mock(\App\Services\ClubmanPaymentLookup::class)->shouldReceive('checkVoucher')->once()
+            ->with('D077', 'pay_recovery', 1186.76)->andReturn(['status' => 'not_found']);
+        $this->mock(\App\Services\ClubmanPaymentPosting::class)->shouldReceive('post')->once()
+            ->with('D077', 'pay_recovery', 1186.76, 'pay_recovery', 'Recovered Razorpay payment against outstanding', 'Razorpay')
+            ->andReturnUsing(function () {
+                $this->assertSame(0, DB::table('payu_transactions')->count());
+                return ['Status' => 'success', 'UniqueRefId' => 'CLUB/NEW'];
+            });
+        (new \App\Services\RazorpayRecoveryReview())->confirm('test-preview', $service, ['order_recovery']);
+        $row = DB::table('payu_transactions')->first();
+        $this->assertSame('CLUB/NEW', $row->clubman_unique_ref_id);
+        $this->assertSame('success', $row->clubman_status);
+        $this->assertNotNull($row->clubman_checked_at);
+    }
+
+    /** @dataProvider blockingClubmanResults */
+    public function test_uncertain_or_failed_clubman_posting_does_not_save_locally(string $lookup, ?array $response): void
+    {
+        $service = \Mockery::mock(RazorpayPaymentRecovery::class)->makePartial();
+        $this->stageReview($service, $this->order());
+        $service->shouldReceive('recover')->once()->andReturnUsing(function () use ($service) {
+            return $service->saveVerified($this->order(), [], true);
+        });
+        $this->mock(\App\Services\ClubmanPaymentLookup::class)->shouldReceive('checkVoucher')->andReturn(['status' => $lookup]);
+        $posting = $this->mock(\App\Services\ClubmanPaymentPosting::class);
+        if ($lookup === 'not_found') {
+            if ($response === null) $posting->shouldReceive('post')->once()->andThrow(new \RuntimeException('Clubman timeout'));
+            else $posting->shouldReceive('post')->once()->andReturn($response);
+        } else $posting->shouldNotReceive('post');
+        try {
+            (new \App\Services\RazorpayRecoveryReview())->confirm('test-preview', $service, ['order_recovery']);
+            $this->fail('Clubman must be confirmed before local save.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame(0, DB::table('payu_transactions')->count());
+            $this->assertNotNull(\Illuminate\Support\Facades\Cache::get('razorpay-recovery-preview'));
+        }
+    }
+
+    public function blockingClubmanResults(): array
+    {
+        return [['unknown', null], ['not_found', null], ['not_found', ['Status' => 'success', 'UniqueRefId' => ' ']]];
     }
 
     private function order(array $extra = []): array

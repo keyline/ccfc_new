@@ -119,8 +119,8 @@ class RazorpayPaymentRecovery
         // Run the read-only lookup after local preview validation releases its DB locks.
         if ($dryRun && $this->preview) {
             $display = $this->preview['display'];
-            $this->preview['display']['clubman'] = app(ClubmanPaymentLookup::class)->check(
-                $display['member_code'], $payment['id'], (float) $display['amount'], $display['paid_at']
+            $this->preview['display']['clubman'] = app(ClubmanPaymentLookup::class)->checkVoucher(
+                $display['member_code'], $payment['id'], (float) $display['amount']
             );
         }
         return $result;

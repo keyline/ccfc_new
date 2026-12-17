@@ -13,6 +13,7 @@ class ClubmanPaymentLookupTest extends TestCase
     {
         parent::setUp();
         config(['services.clubman.payment_lookup_url' => 'https://clubman.test/Api/MemberTransactionMonthly/POST',
+            'services.clubman.payment_voucher_lookup_url' => 'https://clubman.test/api/Payment',
             'services.clubman.payment_lookup_month_format' => 'F-Y',
             'services.clubman.payment_lookup_reference_fields' => ['VoucherNo', 'InstrumentNo'],
             'services.clubman.payment_lookup_amount_fields' => ['Amount', 'CreditAmount', 'Credit']]);
@@ -24,6 +25,59 @@ class ClubmanPaymentLookupTest extends TestCase
         $tokens->shouldReceive('get')->andReturn('test-token');
         $tokens->shouldReceive('canRefresh')->andReturn(false);
         return new ClubmanPaymentLookup($tokens);
+    }
+
+    public function test_voucher_lookup_uses_read_only_get_and_confirms_member_amount_and_reference(): void
+    {
+        Http::fake(['*' => Http::response(['Status' => 'success', 'VoucherNo' => 'pay_test',
+            'MemberId' => 'S229', 'Amount' => '6579.00', 'UniqueRefId' => 'HDF/123'])]);
+        $result = $this->service()->checkVoucher('S229', 'pay_test', 6579);
+        $this->assertSame('found', $result['status']);
+        $this->assertSame('HDF/123', $result['unique_ref_id']);
+        Http::assertSent(function ($request) {
+            return $request->method() === 'GET' && $request->url() === 'https://clubman.test/api/Payment?voucherno=pay_test'
+                && $request->hasHeader('Authorization', 'Bearer test-token');
+        });
+        Http::assertSentCount(1);
+    }
+
+    /** @dataProvider voucherCases */
+    public function test_voucher_lookup_distinguishes_absence_from_errors(array $payload, int $httpStatus, string $expected): void
+    {
+        Http::fake(['*' => Http::response($payload, $httpStatus)]);
+        $this->assertSame($expected, $this->service()->checkVoucher('S229', 'pay_test', 6579)['status']);
+    }
+
+    public function voucherCases(): array
+    {
+        $found = ['Status' => 'success', 'VoucherNo' => 'pay_test', 'MemberId' => 'S229', 'Amount' => 6579, 'UniqueRefId' => 'HDF/123'];
+        return [
+            'explicit missing' => [['Status' => 'failure', 'StatusMessage' => 'Payment not found.'], 200, 'not_found'],
+            'missing status' => [['Status' => 'not_found'], 200, 'not_found'],
+            'authentication failure' => [['Status' => 'failure', 'StatusMessage' => 'Invalid token'], 200, 'unknown'],
+            'http404 is not proof' => [[], 404, 'unknown'],
+            'server failure' => [[], 500, 'unknown'],
+            'empty response' => [[], 200, 'unknown'],
+            'missing reference' => [array_merge($found, ['UniqueRefId' => ' ']), 200, 'unknown'],
+            'wrong voucher' => [array_merge($found, ['VoucherNo' => 'other']), 200, 'unknown'],
+            'wrong member' => [array_merge($found, ['MemberId' => 'OTHER']), 200, 'unknown'],
+            'wrong amount' => [array_merge($found, ['Amount' => 10]), 200, 'unknown'],
+            'contradictory absence' => [array_merge($found, ['Status' => 'not_found']), 200, 'unknown'],
+        ];
+    }
+
+    public function test_voucher_lookup_refreshes_an_expired_token_once(): void
+    {
+        Http::fake(['*' => Http::sequence()->push([], 401)->push(['Status' => 'success',
+            'VoucherNo' => 'pay_test', 'MemberId' => 'S229', 'Amount' => 6579, 'UniqueRefId' => 'REF/1'])]);
+        $tokens = \Mockery::mock(ClubmanAccessToken::class);
+        $tokens->shouldReceive('get')->withNoArgs()->once()->andReturn('old');
+        $tokens->shouldReceive('canRefresh')->once()->andReturn(true);
+        $tokens->shouldReceive('forget')->once();
+        $tokens->shouldReceive('get')->with(true)->once()->andReturn('new');
+        $this->assertSame('found', (new ClubmanPaymentLookup($tokens))->checkVoucher('S229', 'pay_test', 6579)['status']);
+        Http::assertSentCount(2);
+        Http::assertSent(function ($request) { return $request->hasHeader('Authorization', 'Bearer new'); });
     }
 
     public function test_exact_reference_and_amount_are_found_with_member_scoped_request(): void

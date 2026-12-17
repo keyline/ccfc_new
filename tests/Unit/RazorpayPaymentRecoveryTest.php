@@ -58,8 +58,8 @@ class RazorpayPaymentRecoveryTest extends TestCase
         };
         $service = \Mockery::mock(RazorpayPaymentRecovery::class)->makePartial()->shouldAllowMockingProtectedMethods();
         $service->shouldReceive('api')->andReturn($api);
-        $this->mock(\App\Services\ClubmanPaymentLookup::class)->shouldReceive('check')
-            ->with('D077', 'pay_recovery', 1186.76, \Mockery::type('string'))
+        $this->mock(\App\Services\ClubmanPaymentLookup::class)->shouldReceive('checkVoucher')
+            ->with('D077', 'pay_recovery', 1186.76)
             ->andReturn(['status' => 'found']);
         return $service;
     }
@@ -115,8 +115,8 @@ class RazorpayPaymentRecoveryTest extends TestCase
         $service = $this->gatewayService(['notes' => ['udf1' => 'S229', 'udf2' => 'S229', 'user_id' => 'S229']], null,
             ['udf1' => 'S229', 'udf2' => 'S229']);
         // Replace the helper's D077-specific Clubman expectation for this member.
-        $this->mock(\App\Services\ClubmanPaymentLookup::class)->shouldReceive('check')
-            ->with('S229', 'pay_recovery', 1186.76, \Mockery::type('string'))->andReturn(['status' => 'found']);
+        $this->mock(\App\Services\ClubmanPaymentLookup::class)->shouldReceive('checkVoucher')
+            ->with('S229', 'pay_recovery', 1186.76)->andReturn(['status' => 'found']);
         $this->assertSame('would-insert', $service->recover('pay_recovery', [], true));
         $this->assertSame('S229', $service->preview()['display']['member_code']);
         $this->assertSame('', $service->preview()['order']['udf2']);

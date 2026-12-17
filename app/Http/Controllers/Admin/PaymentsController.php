@@ -56,6 +56,9 @@ class PaymentsController extends Controller
         $request->validate(['preview_id' => 'required|uuid']);
         try {
             $counts = $review->confirm($request->input('preview_id'), $recovery);
+        } catch (\Illuminate\Database\QueryException $e) {
+            report($e);
+            return response()->json(['message' => 'Saving failed because of a database error. No payment changes were saved. Ask the administrator to check the database migrations and server log.'], 500);
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         } catch (\Throwable $e) {
@@ -103,6 +106,9 @@ class PaymentsController extends Controller
         $request->validate(['preview_id' => 'required|uuid', 'selected' => 'required|array|min:1', 'selected.*' => 'required|string|distinct']);
         try {
             $counts = $review->confirm($request->input('preview_id'), $recovery, $request->input('selected'));
+        } catch (\Illuminate\Database\QueryException $e) {
+            report($e);
+            return response()->json(['message' => 'Saving failed because of a database error. No payment changes were saved. Ask the administrator to check the database migrations and server log.'], 500);
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         } catch (\Throwable $e) {

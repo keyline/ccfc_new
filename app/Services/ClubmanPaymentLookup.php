@@ -67,6 +67,53 @@ class ClubmanPaymentLookup
         }
     }
 
+    public function checkVoucher(string $memberCode, string $voucherNo, float $amount): array
+    {
+        try {
+            $endpoint = trim((string) config('services.clubman.payment_voucher_lookup_url'));
+            if ($endpoint === '' || trim($memberCode) === '' || trim($voucherNo) === '' || $amount <= 0) {
+                throw new RuntimeException('Clubman voucher lookup configuration or payment details are missing.');
+            }
+            $url = $endpoint . (strpos($endpoint, '?') === false ? '?' : '&') . http_build_query(['voucherno' => $voucherNo]);
+            $response = $this->request($url, [], $this->tokens->get(), true);
+            if (in_array($response->status(), [401, 403], true) && $this->tokens->canRefresh()) {
+                $this->tokens->forget();
+                $response = $this->request($url, [], $this->tokens->get(true), true);
+            }
+            if (!$response->successful()) {
+                throw new RuntimeException('Clubman voucher lookup failed (HTTP ' . $response->status() . ').');
+            }
+            $payload = $response->json();
+            if (!is_array($payload)) throw new RuntimeException('Clubman returned an unreadable voucher response.');
+            $status = strtolower(trim((string) ($this->field($payload, ['Status']) ?? '')));
+            $message = trim((string) ($this->field($payload, ['StatusMessage']) ?? ''));
+            $reference = $this->field($payload, ['UniqueRefId']);
+            $voucher = $this->field($payload, ['VoucherNo']);
+            // Only an explicit absence response means not found. Authentication/server errors do not.
+            if ((!is_string($reference) || trim($reference) === '') &&
+                ($voucher === null || $voucher === '' || $voucher === $voucherNo) &&
+                (in_array($status, ['not_found', 'not found', 'notfound'], true) ||
+                    (in_array($status, ['failure', 'failed', 'error'], true) &&
+                        preg_match('/^(?:(?:payment|voucher|record)(?:\s+not\s+found|\s+does\s+not\s+exist)|no\s+(?:payment|voucher|record)\s+found)\.?$/i', $message)))) {
+                return $this->result('not_found', 'Not found in Clubman', 'Clubman explicitly reported no payment for this voucher.', $voucherNo);
+            }
+            $member = $this->field($payload, ['MemberId']);
+            $returnedAmount = $this->field($payload, ['Amount']);
+            if ($status !== 'success' || !is_string($reference) || trim($reference) === '' ||
+                !is_string($voucher) || trim($voucher) !== $voucherNo ||
+                (!is_string($member) && !is_int($member)) || trim((string) $member) !== $memberCode ||
+                !is_numeric($returnedAmount) || round((float) $returnedAmount * 100) !== round($amount * 100)) {
+                throw new RuntimeException('Clubman did not confirm matching voucher, member, amount and reference. Review the payment manually.');
+            }
+            $result = $this->result('found', 'Found in Clubman', 'Voucher, member and amount match. Clubman reference: ' . trim($reference), $voucherNo);
+            $result['unique_ref_id'] = trim($reference);
+            return $result;
+        } catch (\Throwable $e) {
+            return $this->result('unknown', 'Unable to verify', $e instanceof RuntimeException
+                ? $e->getMessage() : 'Clubman could not be reached. Please verify the payment manually.', $voucherNo);
+        }
+    }
+
     private function match(array $rows, string $memberCode, string $orderId, float $amount): array
     {
         $matches = 0;
@@ -124,7 +171,7 @@ class ClubmanPaymentLookup
         return $this->result('not_found', 'Not found in returned transactions', 'No exact reference and amount match in the payment-month response. A later Clubman posting may be outside this month.');
     }
 
-    private function request(string $url, array $params, string $token)
+    private function request(string $url, array $params, string $token, bool $get = false)
     {
         $request = Http::acceptJson()->asForm()->withToken($token)->withHeaders(['Cache-Control' => 'no-cache'])
             ->timeout((int) config('services.clubman.timeout', 15))
@@ -132,7 +179,7 @@ class ClubmanPaymentLookup
         if (!filter_var(config('services.clubman.verify_ssl', false), FILTER_VALIDATE_BOOLEAN)) {
             $request->withoutVerifying();
         }
-        return $request->post($url, $params);
+        return $get ? $request->get($url) : $request->post($url, $params);
     }
 
     private function field(array $data, array $keys)

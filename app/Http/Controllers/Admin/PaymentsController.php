@@ -100,9 +100,9 @@ class PaymentsController extends Controller
     public function confirmRazorpayRecovery(Request $request, \App\Services\RazorpayRecoveryReview $review, \App\Services\RazorpayPaymentRecovery $recovery)
     {
         abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
-        $request->validate(['preview_id' => 'required|uuid']);
+        $request->validate(['preview_id' => 'required|uuid', 'selected' => 'required|array|min:1', 'selected.*' => 'required|string|distinct']);
         try {
-            $counts = $review->confirm($request->input('preview_id'), $recovery);
+            $counts = $review->confirm($request->input('preview_id'), $recovery, $request->input('selected'));
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 409);
         } catch (\Throwable $e) {

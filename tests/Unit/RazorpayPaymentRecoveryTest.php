@@ -273,6 +273,48 @@ class RazorpayPaymentRecoveryTest extends TestCase
         $this->assertNotEmpty(app('router')->getRoutes()->getByName('admin.payments.razorpayConfirm'));
     }
 
+    public function test_only_selected_payment_is_inserted_and_remaining_preview_is_preserved(): void
+    {
+        config(['cache.default' => 'array']);
+        $service = \Mockery::mock(RazorpayPaymentRecovery::class)->makePartial();
+        $first = $this->order();
+        $second = $this->order(['orderId' => 'order_other', 'razorpay_payment' => ['id' => 'pay_other', 'order_id' => 'order_other', 'amount' => 118676]]);
+        $service->saveVerified($first, [], true);
+        $one = $service->preview();
+        $service->saveVerified($second, [], true);
+        $two = $service->preview();
+        \Illuminate\Support\Facades\Cache::put('razorpay-recovery-preview', ['id' => 'selection', 'items' => [$one, $two]], 60);
+        $service->shouldReceive('recover')->with('order_recovery', [], true)->once()->andReturnUsing(function () use ($service, $first) {
+            return $service->saveVerified($first, [], true);
+        });
+        $counts = (new \App\Services\RazorpayRecoveryReview())->confirm('selection', $service, ['order_recovery']);
+        $this->assertSame(1, $counts['inserted']);
+        $this->assertSame(1, DB::table('payu_transactions')->count());
+        $this->assertSame('order_recovery', DB::table('payu_transactions')->value('transaction_id'));
+        $remaining = \Illuminate\Support\Facades\Cache::get('razorpay-recovery-preview');
+        $this->assertNotSame('selection', $remaining['id']);
+        $this->assertSame('order_other', $remaining['items'][0]['display']['order_id']);
+    }
+
+    /** @dataProvider invalidSelections */
+    public function test_invalid_selection_saves_nothing(array $selection): void
+    {
+        $service = new RazorpayPaymentRecovery();
+        $this->stageReview($service, $this->order());
+        try {
+            (new \App\Services\RazorpayRecoveryReview())->confirm('test-preview', $service, $selection);
+            $this->fail('Invalid selection must fail.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('Select valid payments', $exception->getMessage());
+        }
+        $this->assertSame(0, DB::table('payu_transactions')->count());
+    }
+
+    public function invalidSelections(): array
+    {
+        return [[[]], [['unknown']], [['order_recovery', 'order_recovery']]];
+    }
+
     private function order(array $extra = []): array
     {
         return array_merge(['orderId' => 'order_recovery', 'amount' => '1186.76', 'status' => 'captured',

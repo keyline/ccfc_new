@@ -223,7 +223,7 @@
         <p id="razorpay-review-message" role="status" aria-live="polite"></p>
         <div class="razorpay-review-table">
             <table>
-                <thead><tr><th>Action</th><th>Order ID</th><th>Member</th><th>Current status</th><th>Current amount</th><th>Razorpay amount</th><th>Payment date (IST)</th><th>New status</th><th>Clubman check</th></tr></thead>
+                <thead><tr><th><input type="checkbox" id="razorpay-select-all" aria-label="Select all payments" disabled></th><th>Action</th><th>Order ID</th><th>Member</th><th>Current status</th><th>Current amount</th><th>Razorpay amount</th><th>Payment date (IST)</th><th>New status</th><th>Clubman check</th></tr></thead>
                 <tbody id="razorpay-review-rows"></tbody>
             </table>
         </div>
@@ -232,7 +232,7 @@
             <p class="razorpay-review-note">Confirm to save. Dates use Razorpay payment creation time unless a report supplies completion time. Clubman and dues are not updated.</p>
             <div class="razorpay-review-actions">
             <button type="button" id="razorpay-review-close" class="btn btn-secondary">Cancel / Close</button>
-            <button type="button" id="razorpay-review-confirm" class="btn btn-success" disabled>Confirm and save changes</button>
+            <button type="button" id="razorpay-review-confirm" class="btn btn-success" disabled>Save selected payments (0)</button>
             </div>
         </div>
     </dialog>
@@ -557,6 +557,25 @@
         const rows = document.getElementById('razorpay-review-rows');
         const confirmButton = document.getElementById('razorpay-review-confirm');
         const closeButton = document.getElementById('razorpay-review-close');
+        const selectAll = document.getElementById('razorpay-select-all');
+        let ready = false;
+        function selectedPayments() {
+            return Array.from(rows.querySelectorAll('input.payment-selection:checked')).map(input => input.value);
+        }
+        function updateSelection() {
+            const inputs = Array.from(rows.querySelectorAll('input.payment-selection'));
+            const count = selectedPayments().length;
+            selectAll.disabled = !ready || saving || inputs.length === 0;
+            selectAll.checked = inputs.length > 0 && count === inputs.length;
+            selectAll.indeterminate = count > 0 && count < inputs.length;
+            confirmButton.disabled = !ready || saving || count === 0;
+            confirmButton.textContent = 'Save selected payments (' + count + ')';
+        }
+        selectAll.addEventListener('change', function () {
+            rows.querySelectorAll('input.payment-selection').forEach(input => { input.checked = selectAll.checked; });
+            updateSelection();
+        });
+        rows.addEventListener('change', updateSelection);
         let previewId = null;
         let timer = null;
         let saving = false;
@@ -590,6 +609,10 @@
         }
         function openReview() {
             clearTimeout(timer);
+            ready = false;
+            selectAll.disabled = true;
+            selectAll.checked = false;
+            selectAll.indeterminate = false;
             rows.replaceChildren();
             previewId = null;
             confirmButton.disabled = true;
@@ -601,6 +624,8 @@
             if (!dialog.open || saving) return;
             try {
                 const result = await request(@json(route('admin.payments.razorpayPreview')));
+                ready = false;
+                selectAll.disabled = true;
                 rows.replaceChildren();
                 confirmButton.disabled = true;
                 previewId = null;
@@ -622,6 +647,15 @@
                 previewId = result.preview_id;
                 result.items.forEach(function (item) {
                     const tr = document.createElement('tr');
+                    const selectionCell = document.createElement('td');
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.className = 'payment-selection';
+                    checkbox.value = item.order_id;
+                    checkbox.disabled = result.status.state === 'running';
+                    checkbox.setAttribute('aria-label', 'Select payment ' + item.order_id);
+                    selectionCell.appendChild(checkbox);
+                    tr.appendChild(selectionCell);
                     [item.action, item.order_id, item.member_name + ' ' + item.member_code,
                         item.old_status, item.old_amount ?? '—', item.amount, item.paid_at, 'Successful'].forEach(function (value) {
                         const td = document.createElement('td');
@@ -679,7 +713,8 @@
                     });
                     message.appendChild(issues);
                 }
-                confirmButton.disabled = result.items.length === 0;
+                ready = true;
+                updateSelection();
             } catch (error) {
                 setProgress('error', 'Unable to complete this step', 'See the message below for details.');
                 message.textContent = error.message;
@@ -704,15 +739,19 @@
         dialog.addEventListener('close', function () { clearTimeout(timer); });
         dialog.addEventListener('cancel', function (event) { if (saving) event.preventDefault(); });
         confirmButton.addEventListener('click', async function () {
-            if (!previewId || saving) return;
+            if (!previewId || saving || !ready || selectedPayments().length === 0) return;
+            const selected = selectedPayments();
             saving = true;
+            rows.querySelectorAll('input.payment-selection').forEach(input => { input.disabled = true; });
+            selectAll.disabled = true;
             setProgress('saving', 'Verifying and saving changes', 'Checking payment details again before saving your confirmed changes.');
             confirmButton.disabled = true;
             closeButton.disabled = true;
             message.textContent = 'Verifying and saving the confirmed changes. Please wait...';
             try {
-                const result = await request(@json(route('admin.payments.razorpayConfirm')), {preview_id: previewId});
+                const result = await request(@json(route('admin.payments.razorpayConfirm')), {preview_id: previewId, selected: selected});
                 previewId = null;
+                ready = false;
                 setProgress('done', 'Payment changes saved', 'Your confirmed changes have been saved. Refresh to see the updated payment list.');
                 message.textContent = result.message + ' Added: ' + result.counts.inserted + '; updated: ' + result.counts.updated + '; already recorded: ' + result.counts.ignored + '.';
                 closeButton.textContent = 'Close and refresh payments';
@@ -723,6 +762,8 @@
                 confirmButton.disabled = false;
             } finally {
                 saving = false;
+                rows.querySelectorAll('input.payment-selection').forEach(input => { input.disabled = !ready; });
+                updateSelection();
                 closeButton.disabled = false;
             }
         });

@@ -12,7 +12,7 @@ use RuntimeException;
 class RecoverHdfcPayments extends Command
 {
     protected $signature = 'payments:recover-hdfc {--days= : Local lookback window} {--from= : Start date YYYY-MM-DD (IST)} {--to= : End date YYYY-MM-DD (IST)} {--report= : CSV file} {--order= : Merchant order ID} {--dry-run : Verify without writes} {--preview : Prepare admin review without saving payments}';
-    protected $description = 'Recover verified HDFC Smart Pay successes, preserving the payment date';
+    protected $description = 'Recover verified HDFC successes, preserving the payment date';
 
     public function handle(HdfcPaymentRecovery $recovery)
     {
@@ -37,6 +37,10 @@ class RecoverHdfcPayments extends Command
         $counts = ['inserted' => 0, 'updated' => 0, 'ignored' => 0, 'not-successful' => 0];
         $items = [];
         $seen = [];
+        $issues = [];
+        $discovered = 0;
+        $checked = 0;
+        $previewId = (string) \Illuminate\Support\Str::uuid();
         // Recovery writes are available only through the confirmed admin preview.
         $previewMode = !$this->option('dry-run');
         $publishStatus = !$this->option('dry-run');
@@ -47,10 +51,19 @@ class RecoverHdfcPayments extends Command
             }
             Cache::put('hdfc-recovery-status', ['state' => 'running', 'started_at' => now()->toIso8601String()], now()->addDay());
         }
-        $process = function ($id, $report = []) use ($recovery, &$errors, &$counts, &$items, &$seen, $rangeFrom, $rangeTo, $input, $previewMode) {
+        $publishProgress = function ($reference = 'Fetching HDFC payments') use (&$items, &$counts, &$errors, &$issues, &$discovered, &$checked, $previewId, $publishStatus) {
+            if (!$publishStatus) return;
+            Cache::put('hdfc-recovery-preview', ['id' => $previewId, 'items' => array_values($items)], now()->addMinutes(30));
+            Cache::put('hdfc-recovery-status', ['state' => 'running', 'heartbeat_at' => now()->toIso8601String(),
+                'current_reference' => $reference, 'checked' => $checked, 'discovered' => $discovered,
+                'counts' => $counts, 'errors' => $errors, 'issues' => array_slice($issues, 0, 100)], now()->addDay());
+        };
+        $publishProgress();
+        $process = function ($id, $report = []) use ($recovery, &$errors, &$counts, &$items, &$seen, $rangeFrom, $rangeTo, $input, &$issues, &$checked, $publishProgress, $previewMode) {
             if (isset($seen[$id])) {
                 return;
             }
+            $publishProgress($id);
             try {
                 $result = $recovery->recover($id, $report, true);
                 $seen[$id] = true;
@@ -59,14 +72,19 @@ class RecoverHdfcPayments extends Command
                     if (!$paidAt->betweenIncluded($rangeFrom, $rangeTo)) return;
                 }
                 if ($previewMode && $recovery->preview()) {
-                    $items[] = $recovery->preview();
+                    $item = $recovery->preview();
+                    $items[$item['display']['order_id']] = $item;
                 }
                 $counts[$result] = ($counts[$result] ?? 0) + 1;
                 $this->line($id . ': ' . $result);
             } catch (\Throwable $e) {
                 $errors++;
+                if (count($issues) < 100) $issues[] = ['reference' => (string) $id, 'message' => $e->getMessage()];
                 $this->error($id . ': ' . $e->getMessage());
                 Log::error('HDFC daily recovery failed', ['order_id' => $id, 'error' => $e->getMessage()]);
+            } finally {
+                $checked++;
+                $publishProgress($id);
             }
         };
         try {
@@ -91,14 +109,16 @@ class RecoverHdfcPayments extends Command
             }
         } catch (\Throwable $e) {
             $errors++;
+            $issues[] = ['reference' => 'Recovery scan', 'message' => $e->getMessage()];
             $this->error($e->getMessage());
         } finally {
             if ($publishStatus) {
                 if ($previewMode) {
-                    Cache::put('hdfc-recovery-preview', ['id' => (string) \Illuminate\Support\Str::uuid(), 'items' => $items], now()->addMinutes(30));
+                    Cache::put('hdfc-recovery-preview', ['id' => $previewId, 'items' => array_values($items)], now()->addMinutes(30));
                 }
                 Cache::put('hdfc-recovery-status', ['state' => $previewMode ? 'awaiting-confirmation' : ($errors ? 'completed-with-errors' : 'completed'),
-                    'finished_at' => now()->toIso8601String(), 'counts' => $counts, 'errors' => $errors], now()->addDays(7));
+                    'finished_at' => now()->toIso8601String(), 'counts' => $counts, 'errors' => $errors,
+                    'discovered' => $discovered, 'checked' => $checked, 'issues' => array_slice($issues, 0, 100)], now()->addDays(7));
             }
             $lock->release();
         }

@@ -16,9 +16,10 @@ class HdfcPaymentRecoveryTest extends TestCase
         $db->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
         DB::swap($db->getDatabaseManager());
         DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY, user_code TEXT, deleted_at TEXT)');
-        DB::statement('CREATE TABLE payu_transactions (id INTEGER PRIMARY KEY, transaction_id TEXT UNIQUE, gateway TEXT, paid_for_id INTEGER, paid_for_type TEXT, body TEXT, response TEXT, status TEXT, paid_at TEXT, verified_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT, destination TEXT, hash TEXT, payment_source TEXT)');
+        DB::statement('CREATE TABLE payu_transactions (id INTEGER PRIMARY KEY, transaction_id TEXT UNIQUE, gateway TEXT, paid_for_id INTEGER, paid_for_type TEXT, body TEXT, response TEXT, status TEXT, paid_at TEXT, verified_at TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT, destination TEXT, hash TEXT, payment_source TEXT, clubman_status TEXT, clubman_unique_ref_id TEXT, clubman_checked_at TEXT)');
         DB::table('users')->insert(['id' => 1, 'user_code' => 'D077']);
         config(['hdfc_recovery.report_timezone' => 'Asia/Kolkata']);
+        $this->mock(\App\Services\ClubmanPaymentLookup::class)->shouldReceive('checkVoucher')->andReturn(['status' => 'found', 'unique_ref_id' => 'HDFC/EXISTING']);
     }
 
     private function order(array $extra = []): array
@@ -26,6 +27,58 @@ class HdfcPaymentRecoveryTest extends TestCase
         return array_merge(['orderId' => 'order_recovery', 'amount' => '1186.76', 'status' => 'CHARGED',
             'currency' => 'INR', 'udf1' => 'D077', 'udf2' => '1',
             'paymentGatewayResponse' => ['created' => '2026-01-10T08:34:09Z']], $extra);
+    }
+
+    public function test_selected_hdfc_payment_posts_to_clubman_before_insert(): void
+    {
+        $service = \Mockery::mock(HdfcPaymentRecovery::class)->makePartial();
+        $this->stageReview($service, $this->order());
+        $service->shouldReceive('recover')->once()->andReturnUsing(function () use ($service) {
+            return $service->saveVerified($this->order(), [], true);
+        });
+        $this->mock(\App\Services\ClubmanPaymentLookup::class)->shouldReceive('checkVoucher')
+            ->with('D077', 'order_recovery', 1186.76)->once()->andReturn(['status' => 'not_found']);
+        $this->mock(\App\Services\ClubmanPaymentPosting::class)->shouldReceive('post')
+            ->with('D077', 'order_recovery', 1186.76, 'order_recovery', 'Recovered HDFC payment against outstanding', 'HDFC')
+            ->once()->andReturnUsing(function () {
+                $this->assertSame(0, DB::table('payu_transactions')->count());
+                return ['UniqueRefId' => 'HDFC/NEW'];
+            });
+        (new \App\Services\HdfcRecoveryReview())->confirm('test-preview', $service, ['order_recovery']);
+        $this->assertSame('HDFC/NEW', DB::table('payu_transactions')->value('clubman_unique_ref_id'));
+        $this->assertSame('success', DB::table('payu_transactions')->value('clubman_status'));
+    }
+
+    public function test_unknown_clubman_result_blocks_hdfc_save(): void
+    {
+        $service = \Mockery::mock(HdfcPaymentRecovery::class)->makePartial();
+        $this->stageReview($service, $this->order());
+        $service->shouldReceive('recover')->once()->andReturnUsing(function () use ($service) {
+            return $service->saveVerified($this->order(), [], true);
+        });
+        $this->mock(\App\Services\ClubmanPaymentLookup::class)->shouldReceive('checkVoucher')->andReturn(['status' => 'unknown']);
+        $this->mock(\App\Services\ClubmanPaymentPosting::class)->shouldNotReceive('post');
+        try {
+            (new \App\Services\HdfcRecoveryReview())->confirm('test-preview', $service, ['order_recovery']);
+            $this->fail('Expected Clubman verification failure.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('Clubman could not verify', $exception->getMessage());
+        }
+        $this->assertSame(0, DB::table('payu_transactions')->count());
+    }
+
+    public function test_hdfc_selection_does_not_insert_unselected_records(): void
+    {
+        $service = \Mockery::mock(HdfcPaymentRecovery::class)->makePartial();
+        $one = $this->stageReview($service, $this->order());
+        $service->saveVerified($this->order(['orderId' => 'order_second']), [], true);
+        \Illuminate\Support\Facades\Cache::put('hdfc-recovery-preview', ['id' => 'selection', 'items' => [$one, $service->preview()]], 60);
+        $service->shouldReceive('recover')->with('order_recovery', [], true)->once()->andReturnUsing(function () use ($service) {
+            return $service->saveVerified($this->order(), [], true);
+        });
+        (new \App\Services\HdfcRecoveryReview())->confirm('selection', $service, ['order_recovery']);
+        $this->assertSame(1, DB::table('payu_transactions')->count());
+        $this->assertSame('order_second', \Illuminate\Support\Facades\Cache::get('hdfc-recovery-preview')['items'][0]['display']['order_id']);
     }
 
     private function pending(): void

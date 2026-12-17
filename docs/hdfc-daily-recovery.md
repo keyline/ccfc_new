@@ -2,7 +2,7 @@
 
 ## What the job does
 
-Runs daily at **02:00 Asia/Kolkata**. Uses the existing HDFC Smart Pay/Juspay credentials to verify orders server to server. Daily and manual checks only prepare a preview; payment inserts/updates require explicit admin confirmation.
+Automatic daily checks are paused; admin-requested checks run on the next scheduler tick. Uses the existing HDFC Smart Pay/Juspay credentials to verify orders server to server. Daily and manual checks only prepare a preview; payment inserts/updates require explicit admin confirmation.
 
 - Checks local HDFC SMART Pay pending/failed/invalid orders from the last 30 days.
 - Also checks merchant order IDs supplied by CSV reports in `storage/app/hdfc-recovery`.
@@ -14,26 +14,17 @@ Runs daily at **02:00 Asia/Kolkata**. Uses the existing HDFC Smart Pay/Juspay cr
 - The admin payment list displays `paid_at` when available, instead of the time recovery ran.
 - Reports missing/invalid member data, date or amount instead of guessing.
 
-This is a payment-record recovery job. It does **not** resend money to Clubman, credit local dues, send emails or alter the browser callback. Recovered payments must be checked against those ledgers separately; automatically replaying their side effects could duplicate a credit already applied outside this application.
+## Clubman verification and selected saving
 
-## Clubman check in the preview
+The popup shows animated waiting/checking/review/saving stages, live counts, partial results and failed-reference details. Select individual rows or use Select all, then click **Save selected payments**. Only selected server-held preview records are reverified and saved. Unselected records remain under View latest check with a new preview ID.
 
-After an HDFC payment passes preview validation, recovery makes a read-only request to the existing Clubman `MemberTransactionMonthly/POST` endpoint for that member and the payment month. The popup includes a **Clubman check** column:
+Preview performs a read-only `GET https://ccfcmemberdata.in/api/Payment?voucherno=MERCHANT_ORDER_ID`. The HDFC merchant order ID is the same reference used for existing HDFC Clubman postings. Found requires matching voucher, member and amount, plus a nonblank UniqueRefId. Only explicit absence responses mean Not found. Errors and ambiguous results mean Unable to verify.
 
-- **Found in Clubman**: one exact merchant order ID match in `VoucherNo` or `InstrumentNo`, with the same amount and no conflicting returned member/status data.
-- **Not found in returned transactions**: no exact match in usable payment-month records. This is not proof that the payment is absent from all of Clubman; a later posting may be in another month.
-- **Unable to verify**: connection/authentication error, missing reference/amount fields, a partial response, conflicting amount, cancelled entry or duplicate reference.
+Confirmation rechecks HDFC and Clubman. If Clubman confirms an existing entry, reuse its UniqueRefId. If Clubman explicitly reports no entry, post with the merchant order ID as VoucherNo and InstrumentNo. Require a nonblank UniqueRefId before writing the local payment with clubman_status=success, clubman_unique_ref_id and clubman_checked_at. Unknown lookup results or posting errors block saving. Local dues and emails are not updated.
 
-Only HDFC-verified Add/Update candidates are checked. Successful application records are still ignored. No Clubman payment is posted, no existing `clubman_status` is changed, and no additional payment-database write happens before confirmation. The lookup result is informational, with its check timestamp stored in the temporary preview. Confirmation still validates the actual HDFC payment details; a changed informational Clubman result alone does not block saving an application record.
+Clubman writes are external and cannot roll back with the local database. A later selected-row or database failure rolls back local changes, but a successful Clubman posting remains. A retry looks up the voucher again before attempting to post. Verify Clubman manually after a timeout or uncertain outcome. Preview/dry-run never post to Clubman.
 
-Configuration defaults reuse the endpoint from the existing member API:
-
-```dotenv
-CLUBMAN_PAYMENT_LOOKUP_URL=https://ccfcmemberdata.in/Api/MemberTransactionMonthly/POST
-CLUBMAN_PAYMENT_LOOKUP_MONTH_FORMAT=F-Y
-```
-
-`F-Y` sends a month such as `December-2026`. Confirm the month format and response field names against your Clubman installation. Reference/amount mappings are in `config/services.php` under `payment_lookup_reference_fields` and `payment_lookup_amount_fields`; matching ignores field-name case and underscores. Existing Clubman token generation/refresh, timeout and TLS settings are reused. Unknown response formats produce **Unable to verify**, rather than guessing from the member, date and amount alone. Run `php artisan config:clear` or rebuild the production config cache after deployment/configuration changes. Live response field compatibility has not been verified in this local implementation.
+The default voucher endpoint can be overridden with `CLUBMAN_PAYMENT_VOUCHER_LOOKUP_URL`. Existing Clubman token refresh, timeout and TLS settings are reused. Deploy the nullable Clubman reference migrations before saving and clear/rebuild configuration and route caches using the deployment process.
 
 ## Deployment steps
 
@@ -41,7 +32,7 @@ Both reconciliation cards include Today, Last 30 days and Custom date controls, 
 
 The admin **Payment details** page includes **Check HDFC Payments Now** for users with `payment_edit` permission. Clicking it opens a popup and requests a preview on the next scheduler tick (usually within one minute). The popup polls for completion and shows each proposed Add/Update, member, merchant order ID, current status/amount, HDFC amount, original payment date and proposed Successful status. **View latest check** reopens an existing preview without requesting another check.
 
-Click **Confirm and save changes** to apply the displayed records. Closing the popup writes no payments. Server-cached previews expire after 30 minutes and cannot be applied twice. Confirmation uses only server-held order data, checks for changes in the local record, fetches fresh HDFC status and rejects changed payment details. All displayed changes are applied in one database transaction; a validation failure rolls them all back. A payment already completed by a callback is skipped. Daily checks also prepare previews and never automatically insert/update payment records. A new check replaces the previous preview.
+Select rows and click **Save selected payments** to apply only those records. Closing the popup writes no payments. Server-cached previews expire after 30 minutes and cannot be applied twice. Confirmation uses only server-held order data, checks for changes in the local record, fetches fresh HDFC status and rejects changed payment details. All selected local changes are applied in one database transaction; a validation failure rolls them all back. A payment already completed by a callback is skipped. Daily checks also prepare previews and never automatically insert/update payment records. A new check replaces the previous preview.
 
 The same server cron setup below is required for both the button and the daily run. A button request waits for up to one day; if it remains waiting, check the scheduler. All web and scheduler processes must use the same persistent cache store (not `array`). If a process crashes, its running marker/lock expires after one day; investigate the failure before requesting another run. No queue worker is required.
 

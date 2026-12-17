@@ -101,7 +101,7 @@
     #razorpay-review-dialog .razorpay-review-note { margin: 0; max-width: 440px; color: #64748b; font-size: 12px; line-height: 1.6; }
     #razorpay-review-dialog .razorpay-review-actions { display: flex; gap: 10px; flex-shrink: 0; }
     #razorpay-review-dialog button:focus-visible { outline: 3px solid #94b8f5; outline-offset: 3px; }
-    #razorpay-review-dialog[open] { height: fit-content !important; min-height: 0 !important; }
+    #hdfc-review-dialog[open], #razorpay-review-dialog[open] { height: fit-content !important; min-height: 0 !important; }
     .recovery-progress { margin-bottom: 16px; padding: 20px; border: 1px solid #e1e8f2; border-radius: 12px; background: linear-gradient(120deg, #f6f8fc, #fff); }
     .recovery-progress-top { display: flex; align-items: center; gap: 14px; }
     .recovery-progress-symbol { display: grid; place-items: center; width: 42px; height: 42px; flex-shrink: 0; border-radius: 50%; background: #fcecef; color: #c71938; }
@@ -155,7 +155,7 @@
                     <span class="payment-recovery-icon"><i class="fas fa-university" aria-hidden="true"></i></span>
                     <div><h3 id="hdfc-recovery-heading">HDFC Smart Pay</h3><p>Gateway verification</p></div>
                 </div>
-                <p class="payment-recovery-description">Check HDFC payments and review proposed additions or updates before saving.</p>
+                <p class="payment-recovery-description">Verify stored HDFC orders and imported report references for the selected dates, then review changes.</p>
                 <form class="payment-recovery-actions" id="hdfc-check-form" method="POST" action="{{ route('admin.payments.recoverHdfc') }}">
                     @csrf
                     @include('admin.payments.recovery-date-filter', ['prefix' => 'hdfc'])
@@ -181,23 +181,36 @@
     </section>
     <dialog id="hdfc-review-dialog" aria-labelledby="hdfc-review-title" aria-describedby="hdfc-review-message">
         <div class="hdfc-review-header">
-            <p class="hdfc-review-eyebrow">HDFC Smart Pay</p>
+            <p class="hdfc-review-eyebrow">HDFC</p>
             <h4 id="hdfc-review-title">Review payment changes</h4>
         </div>
         <div class="hdfc-review-body">
+        <div class="recovery-progress" id="hdfc-progress" data-state="loading">
+            <div class="recovery-progress-top">
+                <span class="recovery-progress-symbol" aria-hidden="true"></span>
+                <div><h5 id="hdfc-progress-title" role="status" aria-live="polite">Loading payment check</h5><p class="recovery-progress-caption" id="hdfc-progress-caption">Preparing your preview. Please keep this window open.</p></div>
+            </div>
+            <div class="recovery-progress-track" aria-hidden="true"></div>
+            <ol class="recovery-progress-stages" aria-label="Payment check stages">
+                <li><span aria-hidden="true">1</span>Waiting to start</li>
+                <li><span aria-hidden="true">2</span>Compare payments</li>
+                <li><span aria-hidden="true">3</span>Review changes</li>
+                <li><span aria-hidden="true">4</span>Save confirmed changes</li>
+            </ol>
+        </div>
         <p id="hdfc-review-message" role="status" aria-live="polite"></p>
         <div class="hdfc-review-table">
             <table>
-                <thead><tr><th>Action</th><th>Order ID</th><th>Member</th><th>Current status</th><th>Current amount</th><th>HDFC amount</th><th>Payment date (IST)</th><th>New status</th><th>Clubman check</th></tr></thead>
+                <thead><tr><th><input type="checkbox" id="hdfc-select-all" aria-label="Select all payments" disabled></th><th>Action</th><th>Order ID</th><th>Member</th><th>Current status</th><th>Current amount</th><th>HDFC amount</th><th>Payment date (IST)</th><th>New status</th><th>Clubman check</th></tr></thead>
                 <tbody id="hdfc-review-rows"></tbody>
             </table>
         </div>
         </div>
         <div class="hdfc-review-footer">
-            <p class="hdfc-review-note">Payment changes are saved only after confirmation. Clubman is checked by reference and amount; Clubman and dues are not updated.</p>
+            <p class="hdfc-review-note">Selected payments are verified in Clubman first. Missing entries are posted to Clubman, then saved here with their Clubman reference. Member dues in this application are not updated.</p>
             <div class="hdfc-review-actions">
             <button type="button" id="hdfc-review-close" class="btn btn-secondary">Cancel / Close</button>
-            <button type="button" id="hdfc-review-confirm" class="btn btn-success" disabled>Confirm and save changes</button>
+            <button type="button" id="hdfc-review-confirm" class="btn btn-success" disabled>Save selected payments (0)</button>
             </div>
         </div>
     </dialog>
@@ -427,10 +440,43 @@
         const rows = document.getElementById('hdfc-review-rows');
         const confirmButton = document.getElementById('hdfc-review-confirm');
         const closeButton = document.getElementById('hdfc-review-close');
+        const selectAll = document.getElementById('hdfc-select-all');
+        let ready = false;
+        function selectedPayments() {
+            return Array.from(rows.querySelectorAll('input.payment-selection:checked')).map(input => input.value);
+        }
+        function updateSelection() {
+            const inputs = Array.from(rows.querySelectorAll('input.payment-selection'));
+            const count = selectedPayments().length;
+            selectAll.disabled = !ready || saving || inputs.length === 0;
+            selectAll.checked = inputs.length > 0 && count === inputs.length;
+            selectAll.indeterminate = count > 0 && count < inputs.length;
+            confirmButton.disabled = !ready || saving || count === 0;
+            confirmButton.textContent = 'Save selected payments (' + count + ')';
+        }
+        selectAll.addEventListener('change', function () {
+            rows.querySelectorAll('input.payment-selection').forEach(input => { input.checked = selectAll.checked; });
+            updateSelection();
+        });
+        rows.addEventListener('change', updateSelection);
         let previewId = null;
         let timer = null;
         let saving = false;
         let checking = false;
+        const progress = document.getElementById('hdfc-progress');
+        function setProgress(state, title, caption) {
+            progress.dataset.state = state;
+            document.getElementById('hdfc-progress-title').textContent = title;
+            document.getElementById('hdfc-progress-caption').textContent = caption;
+            const stage = {loading: 0, waiting: 0, checking: 1, stalled: 1, review: 2, saving: 3, done: 4, error: -1}[state];
+            progress.querySelectorAll('li').forEach(function (item, index) {
+                item.classList.toggle('is-active', index === stage);
+                item.classList.toggle('is-complete', stage >= 0 && index < stage);
+                if (index === stage) item.setAttribute('aria-current', 'step');
+                else item.removeAttribute('aria-current');
+            });
+            rows.setAttribute('aria-busy', ['loading', 'waiting', 'checking', 'saving'].includes(state) ? 'true' : 'false');
+        }
         const csrf = @json(csrf_token());
         async function request(url, data) {
             const response = await fetch(url, {
@@ -446,9 +492,14 @@
         }
         function openReview() {
             clearTimeout(timer);
+            ready = false;
+            selectAll.disabled = true;
+            selectAll.checked = false;
+            selectAll.indeterminate = false;
             rows.replaceChildren();
             previewId = null;
             confirmButton.disabled = true;
+            setProgress('loading', 'Loading payment check', 'Preparing your preview. No payment changes have been saved.');
             message.textContent = 'Loading HDFC payment preview...';
             if (!dialog.open) dialog.showModal();
         }
@@ -456,10 +507,13 @@
             if (!dialog.open || saving) return;
             try {
                 const result = await request(@json(route('admin.payments.hdfcPreview')));
+                ready = false;
+                selectAll.disabled = true;
                 rows.replaceChildren();
                 confirmButton.disabled = true;
                 previewId = null;
-                if (result.requested || result.status.state === 'running') {
+                if (result.requested) {
+                    setProgress('waiting', 'Your check is queued', 'Waiting for the server to start, usually within one minute.');
                     message.textContent = result.requested
                         ? 'Waiting for the server scheduler (usually within one minute). No payment changes have been saved.'
                         : 'Checking HDFC payments. No payment changes have been saved.';
@@ -467,6 +521,7 @@
                     return;
                 }
                 if (!result.preview_id) {
+                    setProgress('error', 'No preview available', 'Close this window and start a new check.');
                     message.textContent = result.status.state === 'awaiting-confirmation'
                         ? 'The preview expired. Close this popup and run another check.'
                         : 'No pending preview. Close this popup and click Check HDFC Payments Now.';
@@ -475,6 +530,15 @@
                 previewId = result.preview_id;
                 result.items.forEach(function (item) {
                     const tr = document.createElement('tr');
+                    const selectionCell = document.createElement('td');
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.className = 'payment-selection';
+                    checkbox.value = item.order_id;
+                    checkbox.disabled = result.status.state === 'running';
+                    checkbox.setAttribute('aria-label', 'Select payment ' + item.order_id);
+                    selectionCell.appendChild(checkbox);
+                    tr.appendChild(selectionCell);
                     [item.action, item.order_id, item.member_name + ' ' + item.member_code,
                         item.old_status, item.old_amount ?? '—', item.amount, item.paid_at, 'Successful'].forEach(function (value) {
                         const td = document.createElement('td');
@@ -500,13 +564,42 @@
                     }
                     tr.appendChild(clubmanCell);
                 });
+                if (result.status.state === 'running') {
+                    setProgress('checking', 'Comparing HDFC payments', (result.status.checked ?? 0) + ' checked  |  ' + result.items.length + ' changes found  |  ' + (result.status.errors ?? 0) + ' need attention');
+                    message.textContent = 'Checking HDFC: ' + (result.status.checked ?? 0) + ' checked; '
+                        + result.items.length + ' change(s) found; ' + (result.status.errors ?? 0) + ' need attention.';
+                    if (result.status.current_reference) message.textContent += ' Current: ' + result.status.current_reference + '.';
+                    const heartbeat = Date.parse(result.status.heartbeat_at || result.status.started_at || '');
+                    if (Number.isFinite(heartbeat) && Date.now() - heartbeat > 300000) {
+                        setProgress('stalled', 'The check may have stopped', 'No progress received for over five minutes. Check the server process and log.');
+                        message.textContent += ' No progress for over 5 minutes. Check the server process and Laravel log; the scan may have stopped.';
+                    }
+                    message.textContent += ' Confirmation becomes available when the scan finishes.';
+                    timer = setTimeout(refreshPreview, 3000);
+                    return;
+                }
+                setProgress('review', result.items.length ? 'Your preview is ready' : 'Payment check complete', result.items.length ? 'Review the results below. Save only when you are ready.' : 'No verified changes are ready to save. Check any messages below.');
                 const adds = result.items.filter(item => item.action === 'Add').length;
                 message.textContent = result.items.length
                     ? adds + ' new payment(s), ' + (result.items.length - adds) + ' payment(s) to update. Review and confirm below. This preview expires after 30 minutes.'
                     : 'No new or updated successful payments were found. Nothing will be saved.';
-                if (result.status.errors) message.textContent += ' ' + result.status.errors + ' check(s) failed; those payments are excluded. Check the server log.';
-                confirmButton.disabled = result.items.length === 0;
+                message.textContent += ' Orders checked: ' + (result.status.checked ?? 0) + '.';
+                if (result.status.errors) {
+                    if (!result.items.length) message.textContent = 'No payments are ready to save. Some checks could not be completed.';
+                    message.textContent += ' ' + result.status.errors + ' check(s) need attention:';
+                    const issues = document.createElement('ul');
+                    issues.className = 'mt-2 mb-0';
+                    (result.status.issues || []).forEach(function (issue) {
+                        const li = document.createElement('li');
+                        li.textContent = issue.reference + ': ' + issue.message;
+                        issues.appendChild(li);
+                    });
+                    message.appendChild(issues);
+                }
+                ready = true;
+                updateSelection();
             } catch (error) {
+                setProgress('error', 'Unable to complete this step', 'See the message below for details.');
                 message.textContent = error.message;
             }
         }
@@ -518,7 +611,7 @@
             try {
                 await request(form.action, {date_from: form.elements.date_from.value, date_to: form.elements.date_to.value});
                 await refreshPreview();
-            } catch (error) { message.textContent = error.message; }
+            } catch (error) { setProgress('error', 'Unable to start the check', 'See the message below for details.'); message.textContent = error.message; }
             finally { checking = false; }
         });
         document.getElementById('hdfc-view-preview').addEventListener('click', function () {
@@ -529,22 +622,31 @@
         dialog.addEventListener('close', function () { clearTimeout(timer); });
         dialog.addEventListener('cancel', function (event) { if (saving) event.preventDefault(); });
         confirmButton.addEventListener('click', async function () {
-            if (!previewId || saving) return;
+            if (!previewId || saving || !ready || selectedPayments().length === 0) return;
+            const selected = selectedPayments();
             saving = true;
+            rows.querySelectorAll('input.payment-selection').forEach(input => { input.disabled = true; });
+            selectAll.disabled = true;
+            setProgress('saving', 'Verifying and saving changes', 'Rechecking HDFC, verifying or posting to Clubman, then saving the Clubman reference here.');
             confirmButton.disabled = true;
             closeButton.disabled = true;
             message.textContent = 'Verifying and saving the confirmed changes. Please wait...';
             try {
-                const result = await request(@json(route('admin.payments.hdfcConfirm')), {preview_id: previewId});
+                const result = await request(@json(route('admin.payments.hdfcConfirm')), {preview_id: previewId, selected: selected});
                 previewId = null;
+                ready = false;
+                setProgress('done', 'Payment changes saved', 'Your confirmed changes have been saved. Refresh to see the updated payment list.');
                 message.textContent = result.message + ' Added: ' + result.counts.inserted + '; updated: ' + result.counts.updated + '; already recorded: ' + result.counts.ignored + '.';
                 closeButton.textContent = 'Close and refresh payments';
                 closeButton.onclick = function () { window.location.reload(); };
             } catch (error) {
+                setProgress('error', 'Unable to complete this step', 'See the message below for details.');
                 message.textContent = error.message;
                 confirmButton.disabled = false;
             } finally {
                 saving = false;
+                rows.querySelectorAll('input.payment-selection').forEach(input => { input.disabled = !ready; });
+                updateSelection();
                 closeButton.disabled = false;
             }
         });

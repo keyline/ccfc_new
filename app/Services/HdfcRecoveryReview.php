@@ -8,7 +8,7 @@ use RuntimeException;
 
 class HdfcRecoveryReview
 {
-    public function confirm(string $id, HdfcPaymentRecovery $recovery): array
+    public function confirm(string $id, HdfcPaymentRecovery $recovery, ?array $selected = null): array
     {
         $lock = Cache::lock('hdfc-daily-payment-recovery', 86400);
         if (!$lock->get()) {
@@ -18,6 +18,19 @@ class HdfcRecoveryReview
             $preview = Cache::get('hdfc-recovery-preview');
             if (!$preview || !hash_equals($preview['id'], $id) || empty($preview['items'])) {
                 throw new RuntimeException('This preview expired or was already applied. Run another check.');
+            }
+            $remaining = [];
+            if ($selected !== null) {
+                $known = array_column(array_column($preview['items'], 'display'), 'order_id');
+                if (!$selected || count(array_unique($selected)) !== count($selected) || array_diff($selected, $known)) {
+                    throw new RuntimeException('Select valid payments from this preview before saving.');
+                }
+                $remaining = array_values(array_filter($preview['items'], function ($item) use ($selected) {
+                    return !in_array($item['display']['order_id'], $selected, true);
+                }));
+                $preview['items'] = array_values(array_filter($preview['items'], function ($item) use ($selected) {
+                    return in_array($item['display']['order_id'], $selected, true);
+                }));
             }
             $counts = DB::transaction(function () use ($preview, $recovery) {
                 $counts = ['inserted' => 0, 'updated' => 0, 'ignored' => 0];
@@ -38,18 +51,22 @@ class HdfcRecoveryReview
                     $fresh = $recovery->preview();
                     $oldDisplay = $item['display'];
                     $freshDisplay = $fresh['display'] ?? [];
-                    // Clubman lookup is informational; its timestamp/status is not a payment edit.
+                    // Compare gateway details, then separately require a confirmed Clubman reference.
                     unset($oldDisplay['clubman'], $freshDisplay['clubman']);
                     if (!$fresh || $freshDisplay !== $oldDisplay) {
                         throw new RuntimeException('HDFC payment details changed. Run another check before confirming.');
                     }
-                    $result = $recovery->saveVerified($fresh['order'], $fresh['report']);
+                    $clubmanReference = $recovery->confirmClubman($fresh);
+                    $result = $recovery->saveVerified($fresh['order'], $fresh['report'], false, $clubmanReference);
                     $counts[$result]++;
                 }
                 return $counts;
             });
             Cache::forget('hdfc-recovery-preview');
-            Cache::put('hdfc-recovery-status', ['state' => 'completed', 'finished_at' => now()->toIso8601String(),
+            if ($remaining) {
+                Cache::put('hdfc-recovery-preview', ['id' => (string) \Illuminate\Support\Str::uuid(), 'items' => $remaining], now()->addMinutes(30));
+            }
+            Cache::put('hdfc-recovery-status', ['state' => $remaining ? 'awaiting-confirmation' : 'completed', 'finished_at' => now()->toIso8601String(),
                 'counts' => $counts, 'errors' => 0], now()->addDays(7));
             return $counts;
         } finally {

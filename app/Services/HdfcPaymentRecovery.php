@@ -43,15 +43,15 @@ class HdfcPaymentRecovery
         // Run the read-only lookup after local preview validation releases its DB locks.
         if ($dryRun && $this->preview) {
             $display = $this->preview['display'];
-            $this->preview['display']['clubman'] = app(ClubmanPaymentLookup::class)->check(
-                $display['member_code'], $orderId, (float) $display['amount'], $display['paid_at']
+            $this->preview['display']['clubman'] = app(ClubmanPaymentLookup::class)->checkVoucher(
+                $display['member_code'], $orderId, (float) $display['amount']
             );
         }
         return $result;
     }
 
     // Accepts only the result of the authenticated server-to-server status request.
-    public function saveVerified(array $order, array $report = [], bool $dryRun = false): string
+    public function saveVerified(array $order, array $report = [], bool $dryRun = false, ?string $clubmanReference = null): string
     {
         $this->preview = null;
         if (($order['status'] ?? '') !== 'CHARGED') {
@@ -63,7 +63,7 @@ class HdfcPaymentRecovery
             ($order['currency'] ?? 'INR') !== 'INR') {
             throw new RuntimeException('Invalid HDFC order, amount or currency.');
         }
-        return DB::transaction(function () use ($order, $orderId, $amount, $report, $dryRun) {
+        return DB::transaction(function () use ($order, $orderId, $amount, $report, $dryRun, $clubmanReference) {
             $payment = DB::table('payu_transactions')->where('transaction_id', $orderId)->lockForUpdate()->first();
             if ($payment && $payment->deleted_at) {
                 throw new RuntimeException('Payment was deleted; manual review required.');
@@ -137,6 +137,12 @@ class HdfcPaymentRecovery
             $response['paid_at'] = $paidAt->toIso8601String();
             $values = ['status' => 'successful', 'response' => json_encode($response, JSON_THROW_ON_ERROR),
                 'paid_at' => $paidAt->format('Y-m-d H:i:s'), 'verified_at' => now(), 'updated_at' => now()];
+            if ($clubmanReference !== null) {
+                if (trim($clubmanReference) === '') throw new RuntimeException('Clubman reference is required before saving.');
+                $values['clubman_status'] = 'success';
+                $values['clubman_unique_ref_id'] = trim($clubmanReference);
+                $values['clubman_checked_at'] = now();
+            }
             if ($payment) {
                 DB::table('payu_transactions')->where('id', $payment->id)->update($values);
                 return 'updated';
@@ -149,5 +155,30 @@ class HdfcPaymentRecovery
             ]));
             return 'inserted';
         });
+    }
+    public function confirmClubman(array $preview): string
+    {
+        $display = $preview['display'];
+        $voucher = $preview['order']['orderId'] ?? '';
+        if (!is_string($voucher) || trim($voucher) === '') {
+            throw new RuntimeException('Verified HDFC payment reference missing. Clubman posting was not sent.');
+        }
+        $member = $display['member_code'];
+        $amount = (float) $display['amount'];
+        $lookup = app(ClubmanPaymentLookup::class)->checkVoucher($member, $voucher, $amount);
+        if (($lookup['status'] ?? '') === 'found') {
+            $reference = $lookup['unique_ref_id'] ?? null;
+        } elseif (($lookup['status'] ?? '') === 'not_found') {
+            // Use the same voucher for retries, and never post when existence is uncertain.
+            $response = app(ClubmanPaymentPosting::class)->post($member, $voucher, $amount, $voucher,
+                'Recovered HDFC payment against outstanding', 'HDFC');
+            $reference = $response['UniqueRefId'] ?? null;
+        } else {
+            throw new RuntimeException('Clubman could not verify payment ' . $voucher . '. No posting was sent. ' . ($lookup['message'] ?? 'Please try again after checking Clubman.'));
+        }
+        if (!is_string($reference) || trim($reference) === '') {
+            throw new RuntimeException('Clubman did not return a nonblank UniqueRefId. Check Clubman before retrying.');
+        }
+        return trim($reference);
     }
 }

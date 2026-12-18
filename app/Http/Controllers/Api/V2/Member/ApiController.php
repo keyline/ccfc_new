@@ -3194,6 +3194,18 @@ class ApiController extends Controller
                     config('services.razorpay.secret')
                 );
                 $payment = $api->payment->fetch($payment_id);
+                $api->utility->verifyPaymentSignature([
+                    'razorpay_order_id' => $order_id,
+                    'razorpay_payment_id' => $payment_id,
+                    'razorpay_signature' => $signature,
+                ]);
+                if ((string) $payment->order_id !== (string) $order_id || $payment->currency !== 'INR') {
+                    throw new \RuntimeException('Razorpay order or currency mismatch.');
+                }
+                $gatewayOrder = $api->order->fetch($order_id);
+                if ((string) ($gatewayOrder->notes->user_id ?? '') !== (string) $checkUser->user_code) {
+                    throw new \RuntimeException('Razorpay order belongs to another member.');
+                }
                 $amount = $payment->amount / 100;
                 $status = $payment->status;
 
@@ -3210,8 +3222,11 @@ class ApiController extends Controller
                 }
 
                 // ✅ Prevent duplicate entry
-                $checkTxn = DB::table('payu_transactions')->where('transaction_id', $payment_id)->count();
-                if ($checkTxn > 0) {
+                $existingPayment = DB::table('payu_transactions')->where('transaction_id', $payment_id)->first();
+                if ($existingPayment && (int) $existingPayment->paid_for_id !== (int) $uId) {
+                    throw new \RuntimeException('Payment belongs to another member.');
+                }
+                if ($existingPayment && $existingPayment->status === 'successful' && $existingPayment->clubman_status === 'success' && !empty($existingPayment->clubman_unique_ref_id)) {
                     $apiStatus = true;
                     $apiMessage = 'Transaction Already Exists.';
                     return $this->response_to_json($apiStatus, $apiMessage, []);
@@ -3219,6 +3234,12 @@ class ApiController extends Controller
 
 
                 // ✅ Insert into DB
+                $clubmanReference = null;
+                if ($status === 'captured') {
+                    $clubmanReference = app(\App\Services\ClubmanPaymentPosting::class)->confirmRazorpay(
+                        (string) $checkUser->user_code, (string) $payment_id, (float) $amount
+                    );
+                }
                 $postData = [
                     'paid_for_id'       => $uId,
                     'paid_for_type'     => 'App\Models\User',
@@ -3234,19 +3255,21 @@ class ApiController extends Controller
                     'updated_at'        => date('Y-m-d H:i:s'),
                 ];
 
-                DB::table('payu_transactions')->insert($postData);
-
+                if ($clubmanReference !== null) {
+                    $postData['clubman_status'] = 'success';
+                    $postData['clubman_unique_ref_id'] = $clubmanReference;
+                    $postData['clubman_checked_at'] = now();
+                }
+                if ($existingPayment) {
+                    unset($postData['created_at']);
+                }
+                DB::table('payu_transactions')->updateOrInsert(['transaction_id' => $payment_id], $postData);
                 if ($status !== 'captured') {
                     return $this->response_to_json(true, $status === 'failed' ? 'Payment Failed !!!' : 'Payment Pending !!!', []);
                 }
 
-                $clubmanPostingFailed = $status === 'captured' && $this->postMobilePaymentToClubman(
-                    $checkUser,
-                    $payment_id,
-                    (float) $amount,
-                    'Razorpay'
-                );
-                $apiResponse['clubman_posting_failed'] = $clubmanPostingFailed;
+                $apiResponse['clubman_posting_failed'] = false;
+                $apiResponse['clubman_unique_ref_id'] = $clubmanReference;
 
                 // ✅ Send Email                
                 $mailData = [

@@ -11,6 +11,32 @@ use Throwable;
 
 class ClubmanPaymentPosting
 {
+    public function confirmRazorpay(string $memberCode, string $paymentId, float $amount): string
+    {
+        return \Illuminate\Support\Facades\Cache::lock('razorpay-clubman:' . $paymentId, 120)
+            ->block(25, function () use ($memberCode, $paymentId, $amount) {
+                return $this->confirmRazorpayVoucher($memberCode, $paymentId, $amount);
+            });
+    }
+
+    private function confirmRazorpayVoucher(string $memberCode, string $paymentId, float $amount): string
+    {
+        $lookup = app(ClubmanPaymentLookup::class)->checkVoucher($memberCode, $paymentId, $amount);
+        if (($lookup['status'] ?? '') === 'found') {
+            $reference = $lookup['unique_ref_id'] ?? null;
+        } elseif (($lookup['status'] ?? '') === 'not_found') {
+            $result = $this->post($memberCode, $paymentId, $amount, $paymentId,
+                'Razorpay payment against outstanding', 'Razorpay');
+            $reference = $this->uniqueReference($result);
+        } else {
+            throw new RuntimeException('Clubman could not verify the payment. Please retry confirmation.');
+        }
+        if ((!is_string($reference) && !is_numeric($reference)) || trim((string) $reference) === '') {
+            throw new RuntimeException('Clubman did not return a nonblank UniqueRefId.');
+        }
+        return trim((string) $reference);
+    }
+
     public function retry(\Tzsk\Payu\Models\PayuTransaction $payment, string $memberCode): array
     {
         if ($payment->clubman_status !== 'failure' || ! $payment->successful()) {

@@ -577,12 +577,29 @@ class PaymentController extends Controller
 
                 $api->utility->verifyPaymentSignature($attributes);
 
+                if ($payment->status !== 'captured' || $payment->currency !== 'INR') {
+                    throw new \RuntimeException('Razorpay payment is not captured in INR.');
+                }
+                $user = User::findOrFail($payment->notes->udf1);
+                $stored = DB::table('payu_transactions')->where('transaction_id', $payment->order_id)->first();
+                if (!$stored || (int) $stored->paid_for_id !== (int) $user->id) {
+                    throw new \RuntimeException('The local Razorpay order is missing or belongs to another member.');
+                }
+                $clubmanReference = $stored->clubman_status === 'success' && !empty($stored->clubman_unique_ref_id)
+                    ? $stored->clubman_unique_ref_id
+                    : app(\App\Services\ClubmanPaymentPosting::class)->confirmRazorpay(
+                        (string) $user->user_code, (string) $payment->id, (float) $amount
+                    );
+
                 DB::table('payu_transactions')
-                    ->where('transaction_id', Session::get('razorpayTransactionid'))
+                    ->where('transaction_id', $payment->order_id)
                     ->update(
                         [
                             'response' => json_encode($payment->toArray()),
                             'status'	=> 'successful',
+                            'clubman_status' => 'success',
+                            'clubman_unique_ref_id' => $clubmanReference,
+                            'clubman_checked_at' => Carbon::now('Asia/Kolkata'),
                             'updated_at' => Carbon::now('Asia/Kolkata'),
 
                         ]
@@ -614,23 +631,6 @@ class PaymentController extends Controller
                 
 
                 $clubmanPostingFailed = false;
-
-                try {
-                    $clubmanResponse = app(\App\Services\ClubmanPaymentPosting::class)->postAndRecord(
-                        (string) Session::get('razorpayTransactionid'),
-                        $user->user_code,
-                        $input['razorpay_payment_id'],
-                        (float) $amount,
-                        $input['razorpay_payment_id'],
-                        'Razorpay payment against outstanding',
-                        'Razor Pay'
-                    );
-                    // dd(['input' => $input, 'payment' => $payment->toArray(), 'amount' => $amount, 'clubmanResponse' => $clubmanResponse]);
-                } catch (\Throwable $e) {
-                    $clubmanPostingFailed = true;
-                    Log::error('Clubman Payment Posting Failed: ' . $e->getMessage());
-                    // dd(['input' => $input, 'payment' => $payment->toArray(), 'amount' => $amount, 'error' => $e->getMessage()]);
-                }
 
                 $emailInfo = array(
                     'greeting' => "Dear, {$user->name}",
@@ -670,6 +670,9 @@ class PaymentController extends Controller
                     );
 
 
+            } catch (\Throwable $e) {
+                Log::error('Razorpay confirmation failed', ['payment_id' => $input['razorpay_payment_id'], 'error' => $e->getMessage()]);
+                $status = ['status' => 'pending', 'message' => 'Payment confirmation is pending. Please contact the club with your payment ID.', 'amount' => $amount];
             }
 
         }

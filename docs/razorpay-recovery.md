@@ -1,5 +1,7 @@
 # Razorpay payment recovery
 
+Normal web and mobile Razorpay success confirmation now verifies the captured payment, checks Clubman by payment voucher, and posts only when Clubman explicitly reports it missing. The successful application payment is saved afterwards with `clubman_status=success`, `clubman_unique_ref_id` and `clubman_checked_at`. Web order creation still saves a pending record before checkout. If Clubman is unavailable or returns no reference, success is not saved locally; retry confirmation or use recovery after checking Clubman. If Clubman succeeds but the local write fails, the next confirmation reuses the voucher reference. The voucher lookup endpoint and token must be configured for normal payments too.
+
 Admin Payment details includes **Check Razorpay Payments Now** and **View latest check**, available with `payment_edit` permission. The existing every-minute Laravel scheduler prepares a preview on the next tick. Review the proposed changes, then choose **Confirm and save changes**. Closing the popup saves no payment changes.
 
 Razorpay previews include row checkboxes, initially unchecked. Select one or more payments, or use the header checkbox to select all, then click **Save selected payments**. Only selected server-held preview entries are reverified and saved. Unselected entries remain available through View latest check with a new preview ID; the previous ID cannot be replayed. Selection and confirmation are disabled while the scan is running.

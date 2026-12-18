@@ -25,9 +25,19 @@ class ClubmanPaymentPosting
         if (($lookup['status'] ?? '') === 'found') {
             $reference = $lookup['unique_ref_id'] ?? null;
         } elseif (($lookup['status'] ?? '') === 'not_found') {
-            $result = $this->post($memberCode, $paymentId, $amount, $paymentId,
-                'Razorpay payment against outstanding', 'Razorpay');
-            $reference = $this->uniqueReference($result);
+            try {
+                $result = $this->post($memberCode, $paymentId, $amount, $paymentId,
+                    'Razorpay payment against outstanding', 'Razorpay');
+                $reference = $this->uniqueReference($result);
+            } catch (Throwable $exception) {
+                // A lost response does not mean Clubman failed to save the voucher.
+                // Read it back before allowing the callback to save locally; never repost here.
+                $confirmed = app(ClubmanPaymentLookup::class)->checkVoucher($memberCode, $paymentId, $amount);
+                if (($confirmed['status'] ?? '') !== 'found') {
+                    throw $exception;
+                }
+                $reference = $confirmed['unique_ref_id'] ?? null;
+            }
         } else {
             throw new RuntimeException('Clubman could not verify the payment. Please retry confirmation.');
         }

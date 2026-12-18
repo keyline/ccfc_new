@@ -638,7 +638,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -698,7 +698,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -810,7 +810,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -911,7 +911,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -976,7 +976,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -1083,7 +1083,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -1258,7 +1258,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -1328,7 +1328,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -1405,7 +1405,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -1462,7 +1462,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -1528,7 +1528,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -1718,7 +1718,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -1773,7 +1773,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -1843,7 +1843,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -1923,7 +1923,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -2023,7 +2023,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -2157,7 +2157,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -2255,7 +2255,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -2375,7 +2375,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -2461,7 +2461,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -2624,7 +2624,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -2822,7 +2822,22 @@ class ApiController extends Controller
                         if ($existingPayment && ((int) $existingPayment->paid_for_id !== (int) $uId || $existingPayment->paid_for_type !== User::class)) {
                             return response()->json(['status' => false, 'message' => 'Payment belongs to another member.', 'data' => []], 403);
                         }
-                        if (!$existingPayment || $existingPayment->status !== 'successful') {
+                        $clubmanReference = null;
+                        if ($paymentSucceeded) {
+                            try {
+                                $clubmanReference = $existingPayment && $existingPayment->clubman_status === 'success' && !empty($existingPayment->clubman_unique_ref_id)
+                                    ? $existingPayment->clubman_unique_ref_id
+                                    : app(\App\Services\ClubmanPaymentPosting::class)->confirmPayu(
+                                        (string) $checkUser->user_code,
+                                        (string) (($payuResponse['mihpayid'] ?? '') ?: ($payuResponse['id'] ?? '')),
+                                        (float) $amount
+                                    );
+                            } catch (\Throwable $exception) {
+                                Log::error('Mobile PayU Clubman confirmation pending', ['transaction_id' => $txn_id, 'exception_class' => get_class($exception)]);
+                                return response()->json(['status' => false, 'message' => 'Payment confirmation is pending. Please do not pay again.', 'data' => ['clubman_posting_failed' => true]], 503);
+                            }
+                        }
+                        if (!$existingPayment || $existingPayment->status !== 'successful' || ($paymentSucceeded && $clubmanReference !== null)) {
                             $postData = [
                                 'paid_for_id'           => $uId,
                                 'paid_for_type'         => 'App\Models\User',
@@ -2837,6 +2852,11 @@ class ApiController extends Controller
                                 'created_at'            => date('Y-m-d H:i:s'),
                                 'updated_at'            => date('Y-m-d H:i:s'),
                             ];
+                            if ($clubmanReference !== null) {
+                                $postData['clubman_status'] = 'success';
+                                $postData['clubman_unique_ref_id'] = $clubmanReference;
+                                $postData['clubman_checked_at'] = now();
+                            }
                             // Helper::pr($postData);
                             // PayuTransaction::insert($postData);
                             if ($existingPayment) {
@@ -2848,7 +2868,7 @@ class ApiController extends Controller
                                     if ($stored && ((int) $stored->paid_for_id !== (int) $uId || $stored->paid_for_type !== User::class)) {
                                         throw new \RuntimeException('Payment belongs to another member.');
                                     }
-                                    if (!$stored || $stored->status !== 'successful') {
+                                    if (!$stored || $stored->status !== 'successful' || (($postData['status'] ?? '') === 'successful' && !empty($postData['clubman_unique_ref_id']))) {
                                         DB::table('payu_transactions')->updateOrInsert(['transaction_id' => $txn_id], $postData);
                                     }
                                 });
@@ -2859,44 +2879,11 @@ class ApiController extends Controller
                         }
                         $payment = DB::table('payu_transactions')->where('transaction_id', $txn_id)->first();
                         $paymentSucceeded = $payment->status === 'successful';
-                        if ($paymentSucceeded && $payment->clubman_status !== 'success') {
+                        if ($paymentSucceeded) {
                             $payuResponse = json_decode($payment->response, true);
                             $amount = $payuResponse['amount'] ?? $amount;
                             $user = User::find($uId);
                             if (!empty($user) && $paymentSucceeded) {
-                                // Mobile payments do not pass through the website's PayU status callback.
-                                try {
-                                    $postingError = DB::transaction(function () use ($txn_id, $user, $payuResponse, $amount) {
-                                        $lockedPayment = DB::table('payu_transactions')->where('transaction_id', $txn_id)->lockForUpdate()->first();
-                                        if ($lockedPayment->clubman_status === 'success') {
-                                            return;
-                                        }
-                                        try {
-                                            app(\App\Services\ClubmanPaymentPosting::class)->postAndRecord(
-                                                (string) $txn_id,
-                                                (string) $user->user_code,
-                                                (string) (($payuResponse['mihpayid'] ?? '') ?: ($payuResponse['id'] ?? '')),
-                                                (float) $amount,
-                                                (string) (($payuResponse['mihpayid'] ?? '') ?: ($payuResponse['id'] ?? '')),
-                                                'PayU payment against outstanding',
-                                                'PayU'
-                                            );
-                                        } catch (\Throwable $exception) {
-                                            // Commit the failure marker so an administrator can retry it.
-                                            return $exception;
-                                        }
-                                    });
-                                    if ($postingError instanceof \Throwable) {
-                                        throw $postingError;
-                                    }
-                                } catch (\Throwable $exception) {
-                                    $clubmanPostingFailed = true;
-                                    Log::error('Clubman Payment Posting Failed (Mobile PayU)', [
-                                        'transaction_id' => $txn_id,
-                                        'error' => $exception->getMessage(),
-                                    ]);
-                                }
-
                                 $emailInfo = array(
                                     'greeting' => "Dear, {$user->name}",
                                     'body'     => "Thank you for making payment of Rs." . $amount . ". Please note that payment is subject to realization and will reflect in your account in the next 24 working hours."
@@ -3139,7 +3126,7 @@ class ApiController extends Controller
             $getTokenValue = $this->tokenAuth($app_access_token);
 
             if (!$getTokenValue['status']) {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus = false;
                 $apiMessage = $this->getResponseCode(http_response_code());
                 $apiExtraField = 'response_code';
@@ -3424,7 +3411,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -3661,7 +3648,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -3741,7 +3728,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';
@@ -3811,7 +3798,7 @@ class ApiController extends Controller
                     $apiMessage                             = 'We Don\'t Recognize You !!!';
                 }
             } else {
-                http_response_code($getTokenValue['data'][2]);
+                http_response_code(401);
                 $apiStatus                      = FALSE;
                 $apiMessage                     = $this->getResponseCode(http_response_code());
                 $apiExtraField                  = 'response_code';

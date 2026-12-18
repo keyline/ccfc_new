@@ -1,5 +1,7 @@
 # PayU payment reconciliation
 
+Normal web and mobile PayU success callbacks also confirm Clubman before saving local success. A pending web order still exists before checkout. Successful confirmation saves the payment with its Clubman reference in the same database write. An uncertain or failed Clubman confirmation leaves web payments pending and returns a retryable pending-confirmation response to mobile without inserting a successful record. A lost Clubman posting response triggers a voucher read-back, so an existing reference can be reused without reposting. The application binds its own PayU callback handler; no vendor files are changed.
+
 Admin → Payments → Payment reconciliation now includes **PayU**. Select the IST date range, click **Check PayU Payments Now**, review the preview and Clubman results, select payments, then save. The existing Laravel scheduler must run every minute. No payment writes occur during a check.
 
 The scan uses PayU's authenticated `get_Transaction_Details` API, one day at a time with pagination, and verifies every candidate using `verify_payment`. It also checks pending, failed and invalid local PayU orders in the selected range. Partial/malformed responses, repeated pagination references and failed checks appear as issues; they must not be treated as a complete reconciliation.

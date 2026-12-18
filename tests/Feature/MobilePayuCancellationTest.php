@@ -19,6 +19,7 @@ class MobilePayuCancellationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        \Illuminate\Support\Facades\Log::shouldReceive('error')->zeroOrMoreTimes();
         $this->app['url']->forceRootUrl('http://localhost');
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
@@ -48,6 +49,8 @@ class MobilePayuCancellationTest extends TestCase
         Schema::table('payu_transactions', function (Blueprint $table) {
             $table->string('payment_source')->nullable();
             $table->string('clubman_status')->nullable();
+            $table->string('clubman_unique_ref_id')->nullable();
+            $table->timestamp('clubman_checked_at')->nullable();
         });
         DB::table('users')->insert(['id' => 1, 'status' => 'ACTIVE', 'user_code' => 'M1']);
         DB::table('payment_details')->insert([
@@ -111,9 +114,9 @@ class MobilePayuCancellationTest extends TestCase
         $response = ['id' => 32089116249, 'key' => $gateway->key, 'txnid' => 'order_1', 'amount' => '50.00',
             'status' => 'success', 'productinfo' => 'Dues', 'firstname' => 'Member', 'email' => 'test@example.com'];
         $response['hash'] = Checksum::with($gateway->salt())->generate($response, true);
-        $this->mock(ClubmanPaymentPosting::class)->shouldReceive('postAndRecord')->once()
-            ->with('order_1', 'M1', '32089116249', 50.0, '32089116249', 'PayU payment against outstanding', 'PayU')
-            ->andReturn(['Status' => 'success']);
+        $this->mock(ClubmanPaymentPosting::class)->shouldReceive('confirmPayu')->once()
+            ->with('M1', '32089116249', 50.0)
+            ->andReturn('CLUB1');
         $this->postJson('/api/v2/member/payuresponse', [
             'amount' => '50.00', 'id' => 32089116249, 'status' => 'success', 'hash' => $response['hash'], 'payuResponse' => $response,
         ], $this->headers)->assertOk();

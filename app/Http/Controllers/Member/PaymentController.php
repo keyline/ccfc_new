@@ -99,16 +99,14 @@ class PaymentController extends Controller
             $clubmanPostingFailed = false;
 
             try {
-                if ($transaction->clubman_status !== 'success') {
-                    app(\App\Services\ClubmanPaymentPosting::class)->postAndRecord(
-                        $transaction->transaction_id,
+                if ($transaction->clubman_status !== 'success' || empty($transaction->clubman_unique_ref_id)) {
+                    $reference = app(\App\Services\ClubmanPaymentPosting::class)->confirmPayu(
                         $user->user_code,
                         (string) (($status['mihpayid'] ?? '') ?: ($status['id'] ?? '')),
-                        (float) $status['amount'],
-                        (string) (($status['mihpayid'] ?? '') ?: ($status['id'] ?? '')),
-                        'PayU payment against outstanding',
-                        'PayU'
+                        (float) $status['amount']
                     );
+                    $transaction->forceFill(['clubman_status' => 'success',
+                        'clubman_unique_ref_id' => $reference, 'clubman_checked_at' => now()])->save();
                 }
             } catch (\Throwable $e) {
                 $clubmanPostingFailed = true;
@@ -218,128 +216,55 @@ class PaymentController extends Controller
 
     public function callback(Request $request)
     {
-        // dd($request->all());
-        $input = $request->all();
-
-        $api = $this->razorpayApi(false);
-
-        // Process the payment callback logic here
-        $payment = $api->payment->fetch($input['razorpay_payment_id']);
-        // dd($payment);
-
-        $amount = number_format($payment->amount / 100, 2, '.', '');
-
-        if (count($input)  && !empty($input['razorpay_payment_id'])) {
-
-            try {
-                // Please note that the razorpay order ID must
-                // come from a trusted source (session here, but
-                // could be database or something else)
-                $attributes = array(
-                    'razorpay_order_id' => $payment->order_id,
-                    'razorpay_payment_id' => $input['razorpay_payment_id'],
-                    'razorpay_signature' => $input['razorpay_signature']
-                );
-
-                $api->utility->verifyPaymentSignature($attributes);
-
-                DB::table('payu_transactions')
-                    ->where('transaction_id', Session::get('axisTransactionId'))
-                    ->update(
-                        [
-                            'response' => json_encode($payment->toArray()),
-                            'status'	=> 'successful',
-                            'updated_at' => Carbon::now('Asia/Kolkata'),
-
-                        ]
-                    );
-                //find user
-                $user = User::find($payment->notes->udf1);
-
-                $dueDetails = MemberDue::where('member_code', $user->user_code)
-                                    ->first();
-
-                if ($dueDetails) {
-                    DB::table('member_dues')
-                        ->where('member_code', $user->user_code)
-                        ->update(
-                            [
-                                'status' => 'paid',
-                                'paid_amount' => $amount,
-                                'dues_for_this_month' => $dueDetails->outstanding_balance - $amount,
-                                'updated_at' => Carbon::now('Asia/Kolkata'),
-                            ]
-                        );
-                }
-
-                $clubmanPostingFailed = false;
-
-                try {
-                    if ($payment->status === 'captured') {
-                        app(\App\Services\ClubmanPaymentPosting::class)->postAndRecord(
-                            $payment->order_id,
-                            $user->user_code,
-                            $input['razorpay_payment_id'],
-                            (float) $amount,
-                            $input['razorpay_payment_id'],
-                            'AXIS Razor Pay payment against outstanding',
-                            'AXIS Razor Pay'
-                        );
-                    }
-                } catch (\Throwable $e) {
-                    $clubmanPostingFailed = true;
-                    Log::error('Clubman Payment Posting Failed (Razorpay legacy callback): ' . $e->getMessage());
-                }
-
-                $emailInfo = array(
-                    'greeting' => "Dear, {$user->name}",
-                    'body'     => "Thank you for making payment of Rs.{ $amount }. Please note that payment is subject to realization and will reflect in your account in the next 24 working hours."
-                );
-
-                Notification::send($user, new PayUEmailNotification($emailInfo));
-
-                if (config('auth.logout_after_payment')) {
-                    Auth::guard('members')->logout();
-                }
-
-                $status = [
-                    'status' => 'success',
-                    'transactionid' => $input['razorpay_payment_id'],
-                    'amount' => $amount,
-                    'clubman_posting_failed' => $clubmanPostingFailed,
-                ];
-
-
-
-
-
-
-            } catch (SignatureVerificationError $e) {
-                $status = ['status' => 'Failed', 'message' => $e->getMessage(), 'amount' => $amount];
-
-                DB::table('payu_transactions')
-                    ->where('transaction_id', Session::get('axisTransactionId'))
-                    ->update(
-                        [
-                            'response' => json_encode($payment->toArray()),
-                            'status'	=> 'failed',
-                            'updated_at' => Carbon::now('Asia/Kolkata'),
-
-                        ]
-                    );
-
-
+        $input = $request->validate([
+            'razorpay_payment_id' => 'required|string',
+            'razorpay_order_id' => 'required|string',
+            'razorpay_signature' => 'required|string',
+        ]);
+        $amount = null;
+        try {
+            $api = $this->razorpayApi(false);
+            $payment = $api->payment->fetch($input['razorpay_payment_id']);
+            $stored = DB::table('payu_transactions')->where('transaction_id', $payment->order_id)->first();
+            if (!$stored || $stored->gateway !== 'AXIS' || $input['razorpay_order_id'] !== $stored->transaction_id) {
+                throw new \RuntimeException('The local Axis order does not match this payment.');
             }
-
+            $api->utility->verifyPaymentSignature([
+                'razorpay_order_id' => $stored->transaction_id,
+                'razorpay_payment_id' => $input['razorpay_payment_id'],
+                'razorpay_signature' => $input['razorpay_signature'],
+            ]);
+            $gatewayOrder = $api->order->fetch($stored->transaction_id);
+            if ((int) $gatewayOrder->amount !== (int) $payment->amount || $gatewayOrder->currency !== 'INR') {
+                throw new \RuntimeException('Axis order amount or currency mismatch.');
+            }
+            $result = app(\App\Services\AxisPaymentConfirmation::class)->confirm($payment->toArray());
+            $amount = $result['amount'];
+            $user = $result['user'];
+            $status = ['status' => 'success', 'transactionid' => $input['razorpay_payment_id'],
+                'amount' => $amount, 'clubman_posting_failed' => false,
+                'clubman_unique_ref_id' => $result['clubman_unique_ref_id']];
+        } catch (SignatureVerificationError $e) {
+            $status = ['status' => 'Failed', 'message' => 'Axis payment signature verification failed.', 'amount' => $amount];
+            return $this->renderPaymentStatus($request, $status);
+        } catch (\Throwable $e) {
+            Log::error('Axis payment confirmation pending', ['payment_id' => $input['razorpay_payment_id'], 'exception_class' => get_class($e)]);
+            $status = ['status' => 'pending', 'message' => 'Payment confirmation is pending. Please do not pay again.',
+                'amount' => $amount, 'clubman_posting_failed' => true];
+            return $this->renderPaymentStatus($request, $status);
         }
-
+        if (!$result['already_successful']) {
+            try {
+                Notification::send($user, new PayUEmailNotification([
+                    'greeting' => "Dear, {$user->name}",
+                    'body' => "Thank you for making payment of Rs.{$amount}. Please note that payment is subject to realization and will reflect in your account in the next 24 working hours."
+                ]));
+            } catch (\Throwable $e) {
+                Log::error('Axis payment receipt failed', ['payment_id' => $input['razorpay_payment_id'], 'exception_class' => get_class($e)]);
+            }
+        }
+        if (config('auth.logout_after_payment')) Auth::guard('members')->logout();
         return $this->renderPaymentStatus($request, $status);
-
-        //Session::put('success', 'Payment successful');
-        //dd([$payment, $input]);
-        //return redirect()->back();
-
-        //return response()->json(['success' => true]);
     }
 
     public function checkout(Request $request, ClubmanMemberLookup $clubmanMemberLookup)

@@ -20,6 +20,7 @@ class AppServiceProvider extends ServiceProvider
     public function register()
     {
         $this->app->bind(PaymentGatewayInterface::class, HdfcPayment::class);
+        $this->app->bind(\Tzsk\Payu\Controllers\StatusController::class, \App\Http\Controllers\Member\PayuStatusController::class);
     }
 
     /**

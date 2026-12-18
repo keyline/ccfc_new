@@ -61,6 +61,7 @@ class PayuClubmanPostingTest extends TestCase
     /** @dataProvider callbackStatuses */
     public function test_callback_posts_only_successful_payments_not_already_posted($paymentStatus, $clubmanStatus, $postingFails, $shouldPost): void
     {
+        \Illuminate\Support\Facades\Log::shouldReceive('error')->zeroOrMoreTimes();
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:', 'auth.logout_after_payment' => false]);
         DB::purge('sqlite');
         Schema::create('users', function (Blueprint $table) {
@@ -72,25 +73,27 @@ class PayuClubmanPostingTest extends TestCase
         DB::table('users')->insert(['id' => 1, 'name' => 'Test Member', 'user_code' => 'M1']);
         Notification::fake();
 
-        $transaction = new PayuTransaction();
+        $transaction = \Mockery::mock(PayuTransaction::class)->makePartial();
+        $transaction->shouldReceive('save')->andReturn(true);
         $transaction->forceFill([
             'transaction_id' => 'order_1', 'status' => $paymentStatus,
             'clubman_status' => $clubmanStatus,
+            'clubman_unique_ref_id' => $clubmanStatus === 'success' ? 'CLUB1' : null,
             'response' => ['udf1' => 1, 'mihpayid' => 'payu_1', 'amount' => '123.45'],
         ]);
         Payu::shouldReceive('capture')->once()->andReturn($transaction);
         $posting = $this->mock(ClubmanPaymentPosting::class);
         if ($shouldPost) {
-            $expectation = $posting->shouldReceive('postAndRecord')->once()->with(
-                'order_1', 'M1', 'payu_1', 123.45, 'payu_1', 'PayU payment against outstanding', 'PayU'
+            $expectation = $posting->shouldReceive('confirmPayu')->once()->with(
+                'M1', 'payu_1', 123.45
             );
             if ($postingFails) {
                 $expectation->andThrow(new \RuntimeException('Clubman unavailable'));
             } else {
-                $expectation->andReturn(['Status' => 'success']);
+                $expectation->andReturn('CLUB1');
             }
         } else {
-            $posting->shouldNotReceive('postAndRecord');
+            $posting->shouldNotReceive('confirmPayu');
         }
         $request = Request::create('/member/payment/status');
         $request->setLaravelSession(app('session.store'));

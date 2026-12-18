@@ -17,6 +17,8 @@ class MobilePayuResponseTest extends TestCase
     /** @dataProvider paymentCases */
     public function test_callback_saves_and_retries_without_downgrading_success($existingStatus, $clubmanStatus, $fails, $tampered, $referenceId = 'order_1', $legacy = false, $sdkWrapped = false): void
     {
+        \Illuminate\Support\Facades\Log::shouldReceive('error')->zeroOrMoreTimes();
+        \Illuminate\Support\Facades\Log::shouldReceive('warning')->zeroOrMoreTimes();
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
         Schema::create('users', function (Blueprint $table) {
@@ -35,6 +37,7 @@ class MobilePayuResponseTest extends TestCase
         Schema::table('payu_transactions', function (Blueprint $table) {
             $table->string('payment_source')->nullable();
             $table->string('clubman_status')->nullable();
+            $table->string('clubman_unique_ref_id')->nullable();
             $table->timestamp('clubman_checked_at')->nullable();
         });
         DB::table('users')->insert(['id' => 1, 'status' => 'ACTIVE', 'user_code' => 'M1']);
@@ -57,18 +60,22 @@ class MobilePayuResponseTest extends TestCase
                 'transaction_id' => $storedTransactionId, 'gateway' => 'PayU', 'body' => '', 'destination' => 'status',
                 'hash' => $payload['hash'], 'response' => json_encode($payload), 'status' => $existingStatus,
                 'clubman_status' => $clubmanStatus,
+                'clubman_unique_ref_id' => $clubmanStatus === 'success' ? 'CLUB1' : null,
             ]);
         }
         $posting = $this->mock(ClubmanPaymentPosting::class);
         if (!$rejected && $clubmanStatus !== 'success') {
-            $expectation = $posting->shouldReceive('postAndRecord')->once()->with($storedTransactionId, 'M1', $gatewayReference, 123.45, $gatewayReference, 'PayU payment against outstanding', 'PayU');
+            $expectation = $posting->shouldReceive('confirmPayu')->once()->with('M1', $gatewayReference, 123.45);
             if ($fails) {
                 $expectation->andThrow(new \RuntimeException('Clubman unavailable'));
             } else {
-                $expectation->andReturn(['Status' => 'success']);
+                $expectation->andReturnUsing(function () use ($existingStatus) {
+                    $this->assertSame($existingStatus, DB::table('payu_transactions')->value('status'));
+                    return 'CLUB1';
+                });
             }
         } else {
-            $posting->shouldNotReceive('postAndRecord');
+            $posting->shouldNotReceive('confirmPayu');
         }
         if ($tampered) {
             $payload['amount'] = '1.00';
@@ -81,11 +88,16 @@ class MobilePayuResponseTest extends TestCase
         }
         $request = Request::create('/api/v2/member/payuresponse', 'POST', [], [], [], ['HTTP_KEY' => 'facb6e0a6fcbe200dca2fb60dec75be7', 'HTTP_AUTHORIZATION' => $token], json_encode($requestData));
         $result = (new ApiController())->payuResponse($request);
-        $this->assertSame($rejected ? 422 : 200, $result->getStatusCode());
+        $this->assertSame($rejected ? 422 : ($fails ? 503 : 200), $result->getStatusCode());
+        if ($fails) {
+            $this->assertSame(0, DB::table('payu_transactions')->count());
+            return;
+        }
         if (!$rejected) {
             $this->assertSame(1, DB::table('payu_transactions')->count());
             $this->assertSame($storedTransactionId, DB::table('payu_transactions')->value('transaction_id'));
             $this->assertSame('successful', DB::table('payu_transactions')->value('status'));
+            $this->assertSame('CLUB1', DB::table('payu_transactions')->value('clubman_unique_ref_id'));
             $this->assertSame($fails, $result->getData(true)['data']['clubman_posting_failed']);
         } else {
             $this->assertSame(0, DB::table('payu_transactions')->count());

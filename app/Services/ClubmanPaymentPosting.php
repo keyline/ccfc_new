@@ -21,13 +21,37 @@ class ClubmanPaymentPosting
 
     private function confirmRazorpayVoucher(string $memberCode, string $paymentId, float $amount): string
     {
+        return $this->confirmVoucher($memberCode, $paymentId, $amount, 'Razorpay');
+    }
+
+    public function confirmPayu(string $memberCode, string $paymentId, float $amount): string
+    {
+        return \Illuminate\Support\Facades\Cache::lock('payu-clubman:' . $paymentId, 120)
+            ->block(25, function () use ($memberCode, $paymentId, $amount) {
+                return $this->confirmVoucher($memberCode, $paymentId, $amount, 'PayU');
+            });
+    }
+
+    public function confirmAxis(string $memberCode, string $paymentId, float $amount): string
+    {
+        return \Illuminate\Support\Facades\Cache::lock('axis-clubman:' . $paymentId, 120)
+            ->block(25, function () use ($memberCode, $paymentId, $amount) {
+                return $this->confirmVoucher($memberCode, $paymentId, $amount, 'AXIS Razor Pay');
+            });
+    }
+
+    private function confirmVoucher(string $memberCode, string $paymentId, float $amount, string $gateway): string
+    {
+        if (trim($memberCode) === '' || trim($paymentId) === '' || $amount <= 0) {
+            throw new RuntimeException('Member, payment reference and amount are required for Clubman confirmation.');
+        }
         $lookup = app(ClubmanPaymentLookup::class)->checkVoucher($memberCode, $paymentId, $amount);
         if (($lookup['status'] ?? '') === 'found') {
             $reference = $lookup['unique_ref_id'] ?? null;
         } elseif (($lookup['status'] ?? '') === 'not_found') {
             try {
                 $result = $this->post($memberCode, $paymentId, $amount, $paymentId,
-                    'Razorpay payment against outstanding', 'Razorpay');
+                    $gateway . ' payment against outstanding', $gateway);
                 $reference = $this->uniqueReference($result);
             } catch (Throwable $exception) {
                 // A lost response does not mean Clubman failed to save the voucher.

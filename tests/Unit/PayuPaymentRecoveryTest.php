@@ -99,6 +99,32 @@ class PayuPaymentRecoveryTest extends TestCase
         $this->gateway(['udf1' => '99'])->recover('TX1', [], true);
     }
 
+    public function test_mobile_membership_code_is_matched_to_user(): void
+    {
+        DB::table('users')->where('id', 1)->update(['user_code' => 'S229']);
+        $service = $this->gateway(['udf1' => 'S229', 'udf2' => 'Member', 'productinfo' => 'S229']);
+        $this->assertSame('would-insert', $service->recover('TX1', [], true));
+        $this->assertSame('S229', $service->preview()['display']['member_code']);
+        $this->assertSame('inserted', $service->saveVerified($service->preview()['order'], [], false, 'CLUB1'));
+        $this->assertSame(1, (int) DB::table('payu_transactions')->value('paid_for_id'));
+    }
+
+    public function test_member_code_conflicting_with_local_owner_is_rejected(): void
+    {
+        DB::table('users')->insert(['id' => 2, 'user_code' => 'S229', 'name' => 'Other member']);
+        DB::table('payu_transactions')->insert(['transaction_id' => 'TX1', 'gateway' => 'PayU',
+            'paid_for_id' => 1, 'paid_for_type' => \App\Models\User::class, 'status' => 'pending']);
+        $this->expectException(RuntimeException::class);
+        $this->gateway(['udf1' => 'S229'])->recover('TX1', [], true);
+    }
+
+    public function test_ambiguous_numeric_member_code_is_rejected(): void
+    {
+        DB::table('users')->insert(['id' => 2, 'user_code' => '1', 'name' => 'Other member']);
+        $this->expectException(RuntimeException::class);
+        $this->gateway(['udf1' => '1'])->recover('TX1', [], true);
+    }
+
     public function test_missing_clubman_reference_blocks_save(): void
     {
         $service = $this->gateway();

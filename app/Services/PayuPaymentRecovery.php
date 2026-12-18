@@ -122,8 +122,17 @@ class PayuPaymentRecovery
             $amount = $order['amount'] ?? null;
             if (!is_numeric($amount) || $amount <= 0 || !preg_match('/^\d+(\.\d{1,2})?$/', (string) $amount)) throw new RuntimeException('Invalid PayU amount.');
             $memberId = trim((string) ($order['udf1'] ?? ''));
-            $user = $payment ? User::find($payment->paid_for_id) : ($memberId !== '' && ctype_digit($memberId) ? User::find($memberId) : null);
-            if (!$user || ($memberId !== '' && $memberId !== (string) $user->id) ||
+            // Mobile PayU sends a membership code; website checkout sends the user ID.
+            $matches = $memberId === '' ? collect() : User::where(function ($query) use ($memberId) {
+                $query->where('user_code', $memberId);
+                if (ctype_digit($memberId)) $query->orWhere('id', $memberId);
+            })->get();
+            if ($matches->count() > 1) {
+                throw new RuntimeException('PayU member metadata matches multiple members; manual review required.');
+            }
+            $matchedUser = $matches->first();
+            $user = $payment ? User::find($payment->paid_for_id) : $matchedUser;
+            if (!$user || ($memberId !== '' && (!$matchedUser || (int) $matchedUser->id !== (int) $user->id)) ||
                 (!empty($report['member_code']) && $report['member_code'] !== $user->user_code)) {
                 throw new RuntimeException('PayU member metadata missing or mismatched; manual review required.');
             }

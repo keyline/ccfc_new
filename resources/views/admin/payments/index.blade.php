@@ -102,6 +102,33 @@
     #razorpay-review-dialog .razorpay-review-actions { display: flex; gap: 10px; flex-shrink: 0; }
     #razorpay-review-dialog button:focus-visible { outline: 3px solid #94b8f5; outline-offset: 3px; }
     #hdfc-review-dialog[open], #razorpay-review-dialog[open] { height: fit-content !important; min-height: 0 !important; }
+    #payu-review-dialog:not([open]) { display: none !important; }
+    #payu-review-dialog[open] {
+        display: flex; flex-direction: column; position: fixed; inset: 0;
+        width: min(1120px, calc(100vw - 32px)); height: auto;
+        max-width: none; max-height: calc(100dvh - 48px); margin: auto;
+        padding: 0; overflow: hidden; border: 1px solid #dce3ee;
+        border-radius: 16px; background: #fff; color: #172b4d;
+        box-shadow: 0 24px 80px rgba(15, 23, 42, .28);
+        font-family: inherit; text-align: left;
+    }
+    #payu-review-dialog::backdrop { background: rgba(15, 23, 42, .6); }
+    #payu-review-dialog .payu-review-header { padding: 22px 24px 18px; border-bottom: 1px solid #e5eaf2; flex-shrink: 0; }
+    #payu-review-dialog .payu-review-eyebrow { margin: 0 0 6px; color: #c71938; font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+    #payu-review-dialog #payu-review-title { margin: 0; color: #10243d; font-size: 21px; line-height: 1.4; font-weight: 700; }
+    #payu-review-dialog .payu-review-body { padding: 20px 24px; overflow: auto; min-height: 0; }
+    #payu-review-dialog #payu-review-message { padding: 12px 14px; margin: 0 0 16px; border-radius: 8px; background: #f1f5fb; color: #405571; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+    #payu-review-dialog .payu-review-table { overflow: auto; max-height: 45vh; border: 1px solid #e5eaf2; border-radius: 8px; }
+    #payu-review-dialog table { width: 100%; min-width: 850px; margin: 0; font-size: 12px; border-collapse: collapse; }
+    #payu-review-dialog th { position: sticky; top: 0; z-index: 1; background: #f7f9fc; color: #52647d; padding: 12px; font-size: 10px; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+    #payu-review-dialog td { padding: 12px; border-top: 1px solid #e5eaf2; vertical-align: middle; overflow-wrap: anywhere; }
+    #payu-review-dialog td:first-child { color: #087c58; font-weight: 700; }
+    #payu-review-dialog th:last-child, #payu-review-dialog td:last-child { min-width: 220px; max-width: 280px; }
+    #payu-review-dialog .payu-review-footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 24px; border-top: 1px solid #e5eaf2; background: #fafbfd; flex-shrink: 0; }
+    #payu-review-dialog .payu-review-note { margin: 0; max-width: 440px; color: #64748b; font-size: 12px; line-height: 1.6; }
+    #payu-review-dialog .payu-review-actions { display: flex; gap: 10px; flex-shrink: 0; }
+    #payu-review-dialog button:focus-visible { outline: 3px solid #94b8f5; outline-offset: 3px; }
+    #hdfc-review-dialog[open], #payu-review-dialog[open] { height: fit-content !important; min-height: 0 !important; }
     .recovery-progress { margin-bottom: 16px; padding: 20px; border: 1px solid #e1e8f2; border-radius: 12px; background: linear-gradient(120deg, #f6f8fc, #fff); }
     .recovery-progress-top { display: flex; align-items: center; gap: 14px; }
     .recovery-progress-symbol { display: grid; place-items: center; width: 42px; height: 42px; flex-shrink: 0; border-radius: 50%; background: #fcecef; color: #c71938; }
@@ -176,8 +203,21 @@
                     <button type="button" id="razorpay-view-preview" class="btn payment-recovery-latest" aria-label="View latest Razorpay check"><i class="far fa-file-alt" aria-hidden="true"></i> View latest check</button>
                 </form>
             </article>
+            <article class="payment-recovery-card" aria-labelledby="payu-recovery-heading">
+                <div class="payment-recovery-card-heading">
+                    <span class="payment-recovery-icon"><i class="fas fa-credit-card" aria-hidden="true"></i></span>
+                    <div><h3 id="payu-recovery-heading">PayU</h3><p>Gateway verification</p></div>
+                </div>
+                <p class="payment-recovery-description">Compare captured payments for your selected dates with application records, then review missing payments.</p>
+                <form class="payment-recovery-actions" id="payu-check-form" method="POST" action="{{ route('admin.payments.recoverPayu') }}">
+                    @csrf
+                    @include('admin.payments.recovery-date-filter', ['prefix' => 'payu'])
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-sync-alt" aria-hidden="true"></i> Check PayU Payments Now</button>
+                    <button type="button" id="payu-view-preview" class="btn payment-recovery-latest" aria-label="View latest PayU check"><i class="far fa-file-alt" aria-hidden="true"></i> View latest check</button>
+                </form>
+            </article>
         </div>
-        <p class="payment-recovery-footnote"><i class="fas fa-info-circle" aria-hidden="true"></i><span>Changes are saved only after you confirm the preview. HDFC missing payments require report references. Razorpay checks captured gateway payments automatically.</span></p>
+        <p class="payment-recovery-footnote"><i class="fas fa-info-circle" aria-hidden="true"></i><span>Changes are saved only after you confirm the preview. HDFC missing payments require report references. Razorpay and PayU checks discover captured gateway payments automatically.</span></p>
     </section>
     <dialog id="hdfc-review-dialog" aria-labelledby="hdfc-review-title" aria-describedby="hdfc-review-message">
         <div class="hdfc-review-header">
@@ -246,6 +286,41 @@
             <div class="razorpay-review-actions">
             <button type="button" id="razorpay-review-close" class="btn btn-secondary">Cancel / Close</button>
             <button type="button" id="razorpay-review-confirm" class="btn btn-success" disabled>Save selected payments (0)</button>
+            </div>
+        </div>
+    </dialog>
+    <dialog id="payu-review-dialog" aria-labelledby="payu-review-title" aria-describedby="payu-review-message">
+        <div class="payu-review-header">
+            <p class="payu-review-eyebrow">PayU</p>
+            <h4 id="payu-review-title">Review payment changes</h4>
+        </div>
+        <div class="payu-review-body">
+        <div class="recovery-progress" id="payu-progress" data-state="loading">
+            <div class="recovery-progress-top">
+                <span class="recovery-progress-symbol" aria-hidden="true"></span>
+                <div><h5 id="payu-progress-title" role="status" aria-live="polite">Loading payment check</h5><p class="recovery-progress-caption" id="payu-progress-caption">Preparing your preview. Please keep this window open.</p></div>
+            </div>
+            <div class="recovery-progress-track" aria-hidden="true"></div>
+            <ol class="recovery-progress-stages" aria-label="Payment check stages">
+                <li><span aria-hidden="true">1</span>Waiting to start</li>
+                <li><span aria-hidden="true">2</span>Compare payments</li>
+                <li><span aria-hidden="true">3</span>Review changes</li>
+                <li><span aria-hidden="true">4</span>Save confirmed changes</li>
+            </ol>
+        </div>
+        <p id="payu-review-message" role="status" aria-live="polite"></p>
+        <div class="payu-review-table">
+            <table>
+                <thead><tr><th><input type="checkbox" id="payu-select-all" aria-label="Select all payments" disabled></th><th>Action</th><th>Order ID</th><th>Member</th><th>Current status</th><th>Current amount</th><th>PayU amount</th><th>Payment date (IST)</th><th>New status</th><th>Clubman check</th></tr></thead>
+                <tbody id="payu-review-rows"></tbody>
+            </table>
+        </div>
+        </div>
+        <div class="payu-review-footer">
+            <p class="payu-review-note">Selected payments are verified in Clubman first. Missing entries are posted to Clubman, then saved here with their Clubman reference. Member dues in this application are not updated.</p>
+            <div class="payu-review-actions">
+            <button type="button" id="payu-review-close" class="btn btn-secondary">Cancel / Close</button>
+            <button type="button" id="payu-review-confirm" class="btn btn-success" disabled>Save selected payments (0)</button>
             </div>
         </div>
     </dialog>
@@ -852,6 +927,225 @@
             message.textContent = 'Verifying and saving the confirmed changes. Please wait...';
             try {
                 const result = await request(@json(route('admin.payments.razorpayConfirm')), {preview_id: previewId, selected: selected});
+                previewId = null;
+                ready = false;
+                setProgress('done', 'Payment changes saved', 'Your confirmed changes have been saved. Refresh to see the updated payment list.');
+                message.textContent = result.message + ' Added: ' + result.counts.inserted + '; updated: ' + result.counts.updated + '; already recorded: ' + result.counts.ignored + '.';
+                closeButton.textContent = 'Close and refresh payments';
+                closeButton.onclick = function () { window.location.reload(); };
+            } catch (error) {
+                setProgress('error', 'Unable to complete this step', 'See the message below for details.');
+                message.textContent = error.message;
+                confirmButton.disabled = false;
+            } finally {
+                saving = false;
+                rows.querySelectorAll('input.payment-selection').forEach(input => { input.disabled = !ready; });
+                updateSelection();
+                closeButton.disabled = false;
+            }
+        });
+    });
+    document.addEventListener('DOMContentLoaded', function () {
+        const form = document.getElementById('payu-check-form');
+        if (!form) return;
+        const dialog = document.getElementById('payu-review-dialog');
+        const message = document.getElementById('payu-review-message');
+        const rows = document.getElementById('payu-review-rows');
+        const confirmButton = document.getElementById('payu-review-confirm');
+        const closeButton = document.getElementById('payu-review-close');
+        const selectAll = document.getElementById('payu-select-all');
+        let ready = false;
+        function selectedPayments() {
+            return Array.from(rows.querySelectorAll('input.payment-selection:checked')).map(input => input.value);
+        }
+        function updateSelection() {
+            const inputs = Array.from(rows.querySelectorAll('input.payment-selection'));
+            const count = selectedPayments().length;
+            selectAll.disabled = !ready || saving || inputs.length === 0;
+            selectAll.checked = inputs.length > 0 && count === inputs.length;
+            selectAll.indeterminate = count > 0 && count < inputs.length;
+            confirmButton.disabled = !ready || saving || count === 0;
+            confirmButton.textContent = 'Save selected payments (' + count + ')';
+        }
+        selectAll.addEventListener('change', function () {
+            rows.querySelectorAll('input.payment-selection').forEach(input => { input.checked = selectAll.checked; });
+            updateSelection();
+        });
+        rows.addEventListener('change', updateSelection);
+        let previewId = null;
+        let timer = null;
+        let saving = false;
+        let checking = false;
+        const progress = document.getElementById('payu-progress');
+        function setProgress(state, title, caption) {
+            progress.dataset.state = state;
+            document.getElementById('payu-progress-title').textContent = title;
+            document.getElementById('payu-progress-caption').textContent = caption;
+            const stage = {loading: 0, waiting: 0, checking: 1, stalled: 1, review: 2, saving: 3, done: 4, error: -1}[state];
+            progress.querySelectorAll('li').forEach(function (item, index) {
+                item.classList.toggle('is-active', index === stage);
+                item.classList.toggle('is-complete', stage >= 0 && index < stage);
+                if (index === stage) item.setAttribute('aria-current', 'step');
+                else item.removeAttribute('aria-current');
+            });
+            rows.setAttribute('aria-busy', ['loading', 'waiting', 'checking', 'saving'].includes(state) ? 'true' : 'false');
+        }
+        const csrf = @json(csrf_token());
+        async function request(url, data) {
+            const response = await fetch(url, {
+                method: data ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
+                headers: {'Accept': 'application/json', 'X-CSRF-TOKEN': csrf, ...(data ? {'Content-Type': 'application/json'} : {})},
+                ...(data ? {body: JSON.stringify(data)} : {})
+            });
+            let result;
+            try { result = await response.json(); }
+            catch (error) { throw new Error('Unable to read the response. Check your login and try again.'); }
+            if (!response.ok) throw new Error(result.message || 'The PayU check failed. Please try again.');
+            return result;
+        }
+        function openReview() {
+            clearTimeout(timer);
+            ready = false;
+            selectAll.disabled = true;
+            selectAll.checked = false;
+            selectAll.indeterminate = false;
+            rows.replaceChildren();
+            previewId = null;
+            confirmButton.disabled = true;
+            setProgress('loading', 'Loading payment check', 'Preparing your preview. No payment changes have been saved.');
+            message.textContent = 'Loading PayU payment preview...';
+            if (!dialog.open) dialog.showModal();
+        }
+        async function refreshPreview() {
+            if (!dialog.open || saving) return;
+            try {
+                const result = await request(@json(route('admin.payments.payuPreview')));
+                ready = false;
+                selectAll.disabled = true;
+                rows.replaceChildren();
+                confirmButton.disabled = true;
+                previewId = null;
+                if (result.requested) {
+                    setProgress('waiting', 'Your check is queued', 'Waiting for the server to start, usually within one minute.');
+                    message.textContent = result.requested
+                        ? 'Waiting for the server scheduler (usually within one minute). No payment changes have been saved.'
+                        : 'Checking PayU payments. No payment changes have been saved.';
+                    timer = setTimeout(refreshPreview, 3000);
+                    return;
+                }
+                if (!result.preview_id) {
+                    setProgress('error', 'No preview available', 'Close this window and start a new check.');
+                    message.textContent = result.status.state === 'awaiting-confirmation'
+                        ? 'The preview expired. Close this popup and run another check.'
+                        : 'No pending preview. Close this popup and click Check PayU Payments Now.';
+                    return;
+                }
+                previewId = result.preview_id;
+                result.items.forEach(function (item) {
+                    const tr = document.createElement('tr');
+                    const selectionCell = document.createElement('td');
+                    const checkbox = document.createElement('input');
+                    checkbox.type = 'checkbox';
+                    checkbox.className = 'payment-selection';
+                    checkbox.value = item.order_id;
+                    checkbox.disabled = result.status.state === 'running';
+                    checkbox.setAttribute('aria-label', 'Select payment ' + item.order_id);
+                    selectionCell.appendChild(checkbox);
+                    tr.appendChild(selectionCell);
+                    [item.action, item.order_id, item.member_name + ' ' + item.member_code,
+                        item.old_status, item.old_amount ?? '—', item.amount, item.paid_at, 'Successful'].forEach(function (value) {
+                        const td = document.createElement('td');
+                        td.textContent = value;
+                        tr.appendChild(td);
+                    });
+                    rows.appendChild(tr);
+                    const clubmanCell = document.createElement('td');
+                    const clubman = item.clubman || {label: 'Unable to verify', message: 'Run a new check to include Clubman verification.'};
+                    const badge = document.createElement('span');
+                    badge.className = 'badge ' + (clubman.status === 'found' ? 'badge-success' : (clubman.status === 'not_found' ? 'badge-warning' : 'badge-secondary'));
+                    badge.textContent = clubman.label;
+                    clubmanCell.appendChild(badge);
+                    const detail = document.createElement('small');
+                    detail.className = 'd-block mt-1 text-muted';
+                    detail.textContent = clubman.message;
+                    clubmanCell.appendChild(detail);
+                    if (clubman.checked_at) {
+                        const checked = document.createElement('small');
+                        checked.className = 'd-block mt-1 text-muted';
+                        checked.textContent = 'Checked: ' + new Date(clubman.checked_at).toLocaleString('en-IN', {timeZone: 'Asia/Kolkata'}) + ' IST';
+                        clubmanCell.appendChild(checked);
+                    }
+                    tr.appendChild(clubmanCell);
+                });
+                if (result.status.state === 'running') {
+                    setProgress('checking', 'Comparing PayU payments', (result.status.checked ?? 0) + ' checked  |  ' + result.items.length + ' changes found  |  ' + (result.status.errors ?? 0) + ' need attention');
+                    message.textContent = 'Checking PayU: ' + (result.status.checked ?? 0) + ' checked; '
+                        + result.items.length + ' change(s) found; ' + (result.status.errors ?? 0) + ' need attention.';
+                    if (result.status.current_reference) message.textContent += ' Current: ' + result.status.current_reference + '.';
+                    const heartbeat = Date.parse(result.status.heartbeat_at || result.status.started_at || '');
+                    if (Number.isFinite(heartbeat) && Date.now() - heartbeat > 300000) {
+                        setProgress('stalled', 'The check may have stopped', 'No progress received for over five minutes. Check the server process and log.');
+                        message.textContent += ' No progress for over 5 minutes. Check the server process and Laravel log; the scan may have stopped.';
+                    }
+                    message.textContent += ' Confirmation becomes available when the scan finishes.';
+                    timer = setTimeout(refreshPreview, 3000);
+                    return;
+                }
+                setProgress('review', result.items.length ? 'Your preview is ready' : 'Payment check complete', result.items.length ? 'Review the results below. Save only when you are ready.' : 'No verified changes are ready to save. Check any messages below.');
+                const adds = result.items.filter(item => item.action === 'Add').length;
+                message.textContent = result.items.length
+                    ? adds + ' new payment(s), ' + (result.items.length - adds) + ' payment(s) to update. Review and confirm below. This preview expires after 30 minutes.'
+                    : 'No new or updated successful payments were found. Nothing will be saved.';
+                message.textContent += ' Captured payments returned by PayU: ' + (result.status.discovered ?? 0) + '.';
+                if (result.status.errors) {
+                    if (!result.items.length) message.textContent = 'No payments are ready to save. Some checks could not be completed.';
+                    message.textContent += ' ' + result.status.errors + ' check(s) need attention:';
+                    const issues = document.createElement('ul');
+                    issues.className = 'mt-2 mb-0';
+                    (result.status.issues || []).forEach(function (issue) {
+                        const li = document.createElement('li');
+                        li.textContent = issue.reference + ': ' + issue.message;
+                        issues.appendChild(li);
+                    });
+                    message.appendChild(issues);
+                }
+                ready = true;
+                updateSelection();
+            } catch (error) {
+                setProgress('error', 'Unable to complete this step', 'See the message below for details.');
+                message.textContent = error.message;
+            }
+        }
+        form.addEventListener('submit', async function (event) {
+            event.preventDefault();
+            if (checking || saving) return;
+            checking = true;
+            openReview();
+            try {
+                await request(form.action, {date_from: form.elements.date_from.value, date_to: form.elements.date_to.value});
+                await refreshPreview();
+            } catch (error) { setProgress('error', 'Unable to start the check', 'See the message below for details.'); message.textContent = error.message; }
+            finally { checking = false; }
+        });
+        document.getElementById('payu-view-preview').addEventListener('click', function () {
+            openReview();
+            refreshPreview();
+        });
+        closeButton.addEventListener('click', function () { if (!saving) dialog.close(); });
+        dialog.addEventListener('close', function () { clearTimeout(timer); });
+        dialog.addEventListener('cancel', function (event) { if (saving) event.preventDefault(); });
+        confirmButton.addEventListener('click', async function () {
+            if (!previewId || saving || !ready || selectedPayments().length === 0) return;
+            const selected = selectedPayments();
+            saving = true;
+            rows.querySelectorAll('input.payment-selection').forEach(input => { input.disabled = true; });
+            selectAll.disabled = true;
+            setProgress('saving', 'Verifying and saving changes', 'Rechecking PayU, verifying or posting to Clubman, then saving the Clubman reference here.');
+            confirmButton.disabled = true;
+            closeButton.disabled = true;
+            message.textContent = 'Verifying and saving the confirmed changes. Please wait...';
+            try {
+                const result = await request(@json(route('admin.payments.payuConfirm')), {preview_id: previewId, selected: selected});
                 previewId = null;
                 ready = false;
                 setProgress('done', 'Payment changes saved', 'Your confirmed changes have been saved. Refresh to see the updated payment list.');

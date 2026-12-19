@@ -7,7 +7,11 @@
     .payment-recovery-heading h2 { margin: 0 0 5px; color: #172b4d; font-size: 17px; font-weight: 700; line-height: 1.4; }
     .payment-recovery-heading p { margin: 0; color: #64748b; font-size: 12px; line-height: 1.6; }
     .payment-recovery-tag { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 20px; background: #f1f7f4; color: #32634d; font-size: 11px; font-weight: 600; white-space: nowrap; }
-    .payment-recovery-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .payment-recovery-selector { max-width: 360px; margin-bottom: 16px; }
+    .payment-recovery-selector label { display: block; margin-bottom: 6px; color: #52647d; font-size: 12px; font-weight: 600; }
+    .payment-recovery-selector .form-control { height: 42px; border: 1px solid #dce3ed; border-radius: 7px; color: #334155; font-size: 13px; }
+    .payment-recovery-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+    .payment-recovery-card[hidden] { display: none; }
     .payment-recovery-card { display: flex; flex-direction: column; padding: 20px; border: 1px solid #e4e9f1; border-radius: 10px; background: #fbfcfe; }
     .payment-recovery-card-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
     .payment-recovery-icon { display: grid; place-items: center; width: 42px; height: 42px; flex-shrink: 0; border: 1px solid #e2e8f1; border-radius: 10px; background: #fff; color: #334d72; font-size: 17px; }
@@ -209,8 +213,18 @@
             </div>
             <span class="payment-recovery-tag"><i class="fas fa-check-circle" aria-hidden="true"></i> Review before saving</span>
         </div>
-        <div class="payment-recovery-grid">
-            <article class="payment-recovery-card" aria-labelledby="hdfc-recovery-heading">
+        <div class="payment-recovery-selector">
+            <label for="payment-recovery-gateway">Payment gateway</label>
+            <select id="payment-recovery-gateway" class="form-control" aria-controls="payment-recovery-panels">
+                <option value="">Choose a gateway</option>
+                <option value="hdfc">HDFC Smart Pay</option>
+                <option value="razorpay">Razorpay</option>
+                <option value="axis">Axis Razorpay</option>
+                <option value="payu">PayU</option>
+            </select>
+        </div>
+        <div class="payment-recovery-grid" id="payment-recovery-panels">
+            <article class="payment-recovery-card" data-recovery-gateway="hdfc" aria-labelledby="hdfc-recovery-heading" hidden>
                 <div class="payment-recovery-card-heading">
                     <span class="payment-recovery-icon"><i class="fas fa-university" aria-hidden="true"></i></span>
                     <div><h3 id="hdfc-recovery-heading">HDFC Smart Pay</h3><p>Gateway verification</p></div>
@@ -223,7 +237,7 @@
                     <button type="button" id="hdfc-view-preview" class="btn payment-recovery-latest" aria-label="View latest HDFC check"><i class="far fa-file-alt" aria-hidden="true"></i> View latest check</button>
                 </form>
             </article>
-            <article class="payment-recovery-card" aria-labelledby="razorpay-recovery-heading">
+            <article class="payment-recovery-card" data-recovery-gateway="razorpay" aria-labelledby="razorpay-recovery-heading" hidden>
                 <div class="payment-recovery-card-heading">
                     <span class="payment-recovery-icon"><i class="fas fa-credit-card" aria-hidden="true"></i></span>
                     <div><h3 id="razorpay-recovery-heading">Razorpay</h3><p>Gateway verification</p></div>
@@ -236,7 +250,7 @@
                     <button type="button" id="razorpay-view-preview" class="btn payment-recovery-latest" aria-label="View latest Razorpay check"><i class="far fa-file-alt" aria-hidden="true"></i> View latest check</button>
                 </form>
             </article>
-            <article class="payment-recovery-card" aria-labelledby="axis-recovery-heading">
+            <article class="payment-recovery-card" data-recovery-gateway="axis" aria-labelledby="axis-recovery-heading" hidden>
                 <div class="payment-recovery-card-heading">
                     <span class="payment-recovery-icon"><i class="fas fa-credit-card" aria-hidden="true"></i></span>
                     <div><h3 id="axis-recovery-heading">Axis Razorpay</h3><p>Gateway verification</p></div>
@@ -249,7 +263,7 @@
                     <button type="button" id="axis-view-preview" class="btn payment-recovery-latest" aria-label="View latest Axis check"><i class="far fa-file-alt" aria-hidden="true"></i> View latest check</button>
                 </form>
             </article>
-            <article class="payment-recovery-card" aria-labelledby="payu-recovery-heading">
+            <article class="payment-recovery-card" data-recovery-gateway="payu" aria-labelledby="payu-recovery-heading" hidden>
                 <div class="payment-recovery-card-heading">
                     <span class="payment-recovery-icon"><i class="fas fa-credit-card" aria-hidden="true"></i></span>
                     <div><h3 id="payu-recovery-heading">PayU</h3><p>Gateway verification</p></div>
@@ -569,6 +583,18 @@
 @section('scripts')
 @parent
 <script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const gateway = document.getElementById('payment-recovery-gateway');
+        if (!gateway) return;
+        const panels = document.querySelectorAll('[data-recovery-gateway]');
+        function showSelectedGateway() {
+            panels.forEach(function (panel) {
+                panel.hidden = panel.dataset.recoveryGateway !== gateway.value;
+            });
+        }
+        gateway.addEventListener('change', showSelectedGateway);
+        showSelectedGateway();
+    });
     document.addEventListener('DOMContentLoaded', function () {
         const today = @json(\Carbon\Carbon::now('Asia/Kolkata')->toDateString());
         const monthStart = @json(\Carbon\Carbon::now('Asia/Kolkata')->subDays(29)->toDateString());

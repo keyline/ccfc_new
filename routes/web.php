@@ -500,6 +500,9 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'namespace' => 'Admin', 'mi
     Route::post('payments/recover-razorpay', 'PaymentsController@recoverRazorpay')->name('payments.recoverRazorpay')->middleware('throttle:5,1');
     Route::get('payments/razorpay-preview', 'PaymentsController@razorpayRecoveryPreview')->name('payments.razorpayPreview');
     Route::post('payments/razorpay-confirm', 'PaymentsController@confirmRazorpayRecovery')->name('payments.razorpayConfirm')->middleware('throttle:5,1');
+    Route::post('payments/recover-axis', 'PaymentsController@recoverAxis')->name('payments.recoverAxis')->middleware('throttle:5,1');
+    Route::get('payments/axis-preview', 'PaymentsController@axisRecoveryPreview')->name('payments.axisPreview');
+    Route::post('payments/axis-confirm', 'PaymentsController@confirmAxisRecovery')->name('payments.axisConfirm')->middleware('throttle:5,1');
     Route::post('payments/recover-payu', 'PaymentsController@recoverPayu')->name('payments.recoverPayu')->middleware('throttle:5,1');
     Route::get('payments/payu-preview', 'PaymentsController@payuRecoveryPreview')->name('payments.payuPreview');
     Route::post('payments/payu-confirm', 'PaymentsController@confirmPayuRecovery')->name('payments.payuConfirm')->middleware('throttle:5,1');

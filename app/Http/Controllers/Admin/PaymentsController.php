@@ -118,6 +118,56 @@ class PaymentsController extends Controller
         return response()->json(['message' => 'Confirmed changes saved successfully.', 'counts' => $counts]);
     }
 
+    public function recoverAxis()
+    {
+        abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        $range = \App\Services\PaymentRecoveryDateRange::resolve(request()->only('date_from', 'date_to'));
+        $status = Cache::get('axis-recovery-status', []);
+        if (($status['state'] ?? '') === 'running' ||
+            !Cache::add('axis-recovery-requested', $range, now()->addDay())) {
+            if (request()->expectsJson()) {
+                return response()->json(['message' => 'An Axis check is already requested or running.']);
+            }
+            return redirect()->route('admin.payments.index')->with('axis_recovery_notice', 'An Axis check is already requested or running. Refresh this page to see its result.');
+        }
+
+        $message = 'Axis preview requested. It will start on the next scheduler run, usually within one minute. No payments will be saved until you confirm.';
+        if (request()->expectsJson()) {
+            return response()->json(['message' => $message]);
+        }
+        return redirect()->route('admin.payments.index')->with('axis_recovery_notice', $message);
+    }
+
+    public function axisRecoveryPreview()
+    {
+        abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        $preview = Cache::get('axis-recovery-preview');
+        return response()->json([
+            'requested' => Cache::has('axis-recovery-requested'),
+            'status' => Cache::get('axis-recovery-status', []),
+            'preview_id' => $preview['id'] ?? null,
+            'items' => array_map(function ($item) { return $item['display']; }, $preview['items'] ?? []),
+        ]);
+    }
+
+    public function confirmAxisRecovery(Request $request, \App\Services\AxisRecoveryReview $review, \App\Services\AxisPaymentRecovery $recovery)
+    {
+        abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');
+        $request->validate(['preview_id' => 'required|uuid', 'selected' => 'required|array|min:1', 'selected.*' => 'required|string|distinct']);
+        try {
+            $counts = $review->confirm($request->input('preview_id'), $recovery, $request->input('selected'));
+        } catch (\Illuminate\Database\QueryException $e) {
+            report($e);
+            return response()->json(['message' => 'Saving failed because of a database error. No payment changes were saved. Ask the administrator to check the database migrations and server log.'], 500);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json(['message' => 'The confirmation failed. No payment changes were saved. Please try again.'], 500);
+        }
+        return response()->json(['message' => 'Confirmed changes saved successfully.', 'counts' => $counts]);
+    }
+
     public function recoverPayu()
     {
         abort_if(Gate::denies('payment_edit'), Response::HTTP_FORBIDDEN, '403 Forbidden');

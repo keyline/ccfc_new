@@ -39,6 +39,9 @@ class Kernel extends ConsoleKernel
         $schedule->command('payments:recover-razorpay --preview')->everyMinute()
             ->when(function () { return \Illuminate\Support\Facades\Cache::has('razorpay-recovery-requested'); })
             ->withoutOverlapping(1440);
+        $schedule->command('payments:recover-axis --preview')->everyMinute()
+            ->when(function () { return \Illuminate\Support\Facades\Cache::has('axis-recovery-requested'); })
+            ->withoutOverlapping(1440);
         $schedule->command('payments:recover-payu --preview')->everyMinute()
             ->when(function () { return \Illuminate\Support\Facades\Cache::has('payu-recovery-requested'); })
             ->withoutOverlapping(1440);

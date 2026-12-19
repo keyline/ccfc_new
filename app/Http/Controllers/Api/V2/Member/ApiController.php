@@ -2723,7 +2723,11 @@ class ApiController extends Controller
                 'amount' => (int) round((float) $data['amount'] * 100),
                 'currency' => 'INR',
                 'receipt' => bin2hex(random_bytes(16)),
-                'notes' => ['user_id' => $user->user_code, 'user_name' => $user->name],
+                'notes' => [
+                    'user_id' => $user->user_code,
+                    'user_name' => $user->name,
+                    'name' => $user->name,
+                ],
             ])->throw()->json();
             return response()->json(['status' => true, 'data' => [
                 'id' => $order['id'], 'amount' => $order['amount'], 'currency' => $order['currency'], 'key_id' => $key,

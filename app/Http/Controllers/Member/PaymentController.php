@@ -342,6 +342,7 @@ class PaymentController extends Controller
                     'udf1' => $user->id, // User Defined Field 1
                     'udf2' => $user->user_code, // User Defined Field 2
                     'name' => $user->name,
+                    'user_name' => $user->name,
                     'email' => $user->email,
                     // 'email'=> 'deblina@keylines.net',
                     'contact' => $user->phone_number_1,
